@@ -12,6 +12,13 @@ export function normalizeAssistanceRequest(input) {
   const safePayload = {
     schema_version: 1,
     event,
+    // Compact wake-up notice for the owner/AI reviewer. Full context stays in D1.
+    notification: {
+      title: event === "urgent_blocker" ? "AutoForge needs engineering review" : event === "task_completed" ? "AutoForge task completed" : event === "payment_gate" ? "AutoForge needs owner approval" : "AutoForge checkpoint review",
+      message: String(input.notification || input.current_step || input.error?.message || "Review the latest project checkpoint").slice(0, 240),
+      reminder_only: true,
+      no_code_in_notification: true
+    },
     task_id: String(input.task_id || "").slice(0, 80),
     repo: String(input.repo || "").slice(0, 200),
     goal: String(input.goal || "").slice(0, 2000),
