@@ -21,3 +21,12 @@ test("sanitizes non-http resource URLs and clamps progress", () => {
   assert.equal(p.resources[0].url,"");
   assert.equal(p.resources[0].pricing_status,"unknown");
 });
+
+
+test("creates a short reminder-only notification without code content", () => {
+  const p = normalizeAssistanceRequest({event:"heartbeat", current_step:"Testing deployment health", notification:"Please review current checkpoint"});
+  assert.equal(p.notification.reminder_only,true);
+  assert.equal(p.notification.no_code_in_notification,true);
+  assert.ok(p.notification.message.length<=240);
+  assert.match(p.notification.title,/checkpoint review/i);
+});
