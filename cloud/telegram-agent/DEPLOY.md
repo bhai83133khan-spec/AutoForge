@@ -56,7 +56,7 @@ npx wrangler secret put GITHUB_TOKEN
 - Gemini provides Google Search grounding on research steps.
 - Workers AI binding is configured as `AI` and serves as a fallback model.
 - Tavily is used for explicit web-search excerpts when configured.
-- GitHub integration is currently read-only status lookup.
+- GitHub integration includes read-only repository/status commands and an explicitly invoked `/github issue TITLE | DETAILS` command that creates an issue in the configured repository. Issue creation requires `GITHUB_TOKEN` with Issues write permission; AutoForge does not create issues autonomously without this explicit owner command.
 
 Never put secret values in this repository, Telegram logs, or chat screenshots.
 
