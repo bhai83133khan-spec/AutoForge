@@ -57,6 +57,13 @@ test("parsePlan safely falls back for invalid model JSON", () => {
   assert.equal(parsed[0].description, "fallback task");
 });
 
+test("parsePlan ignores null and malformed step entries without crashing", () => {
+  const parsed = parsePlan(JSON.stringify({ steps: [null, {}, "not-a-step", { title: "Research", role: "researcher", description: "Find credible sources" }] }), "fallback");
+  assert.deepEqual(parsed, [{ title: "Research", role: "researcher", description: "Find credible sources" }]);
+  const fallback = parsePlan(JSON.stringify({ steps: [null, {}, false] }), "safe fallback");
+  assert.equal(fallback[0].description, "safe fallback");
+});
+
 
 test("formatTaskView includes plan, result, progress and sources for completed tasks", () => {
   const formatted = formatTaskView({
