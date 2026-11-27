@@ -153,3 +153,21 @@ test("checkpoint progress derives from completed steps and clamps invalid values
   assert.equal(taskProgressForStep(-2, 4), 10);
   assert.equal(taskProgressForStep(0, 0), 5);
 });
+
+test("formatTaskView shows saved checkpoint output and pending step for interrupted tasks", () => {
+  const formatted = formatTaskView({
+    id: "AF-CHECKPOINT", title: "Resume research", status: "queued", progress: 29,
+    current_step: 1, total_steps: 3, attempt_count: 1, max_attempts: 3,
+    plan_json: JSON.stringify([{ role: "researcher", title: "Research", description: "Search" }]),
+    checkpoint_json: JSON.stringify({
+      plan: [{ title: "Research", role: "researcher", description: "Search" }, { title: "Analyze", role: "developer", description: "Analyze" }],
+      outputs: [{ title: "Research", output: "Two sources saved" }],
+      sources: [{ title: "Docs", url: "https://example.com" }],
+      completedSteps: 1, inProgressStep: 1
+    }),
+    result: "", sources_json: "[]", error: ""
+  });
+  assert.match(formatted, /Saved checkpoint outputs/);
+  assert.match(formatted, /Two sources saved/);
+  assert.match(formatted, /Last started step: 2\/2/);
+});
