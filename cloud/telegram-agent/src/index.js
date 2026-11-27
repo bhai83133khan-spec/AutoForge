@@ -282,7 +282,7 @@ async function processTask(env, task) {
   let finalText;
   try { finalText = (await callAI(env, finalPrompt, false, false)).text; }
   catch (_) { finalText = outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n"); }
-  const resultText = (task.task_type === "research" && sources.length === 0 ? "⚠️ Live research could not be verified because no live-search source was returned.\n\n" : "") + finalText + (sources.length ? "\n\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n") : "");
+  if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }\n  const resultText = (task.task_type === "research" && sources.length === 0 ? "⚠️ Live research could not be verified because no live-search source was returned.\n\n" : "") + finalText + (sources.length ? "\n\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n") : "");
   await env.DB.prepare("UPDATE tasks SET status='completed',progress=100,current_step=?,total_steps=?,result=?,sources_json=?,updated_at=?,completed_at=? WHERE id=?")
     .bind(plan.length, plan.length, resultText.slice(0, 25000), JSON.stringify(sources), NOW(), NOW(), id).run();
   await logTask(env, id, "info", "Task completed; final result saved.");
