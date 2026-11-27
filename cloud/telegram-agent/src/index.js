@@ -165,7 +165,15 @@ async function handleMessage(env, chatId, text) {
     if (!task) return telegram(env, chatId, "Task not found: " + taskId);
     return telegram(env, chatId, formatTaskView(task));
   }
-  if (cmd === "github") return telegram(env, chatId, await githubStatus(env));
+  if (cmd === "github") {
+    const parts = args.split(/\s+/).filter(Boolean);
+    const sub = (parts.shift() || "").toLowerCase();
+    if (sub === "file") return telegram(env, chatId, await githubReadFile(env, parts.join(" ")));
+    if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
+    if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
+    if (sub === "help") return telegram(env, chatId, "/github — repo status (also /github file PATH, /github tree [PREFIX], /github commits) and latest CI\n/github file PATH — read a repository file\n/github tree [PREFIX] — list repository files\n/github commits — latest 5 commits");
+    return telegram(env, chatId, await githubStatus(env));
+  }
   if (cmd === "cancel") {
     if (!args) return telegram(env, chatId, "Use /cancel TASK-ID");
     const result = await env.DB.prepare("UPDATE tasks SET status='cancelled',updated_at=?,error='Cancelled by owner' WHERE id=? AND chat_id=? AND status IN ('queued','planning','running')").bind(NOW(), args.toUpperCase(), String(chatId)).run();
