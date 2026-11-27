@@ -426,9 +426,18 @@ async function processTask(env, task) {
     plan = plan.slice(0, MAX_STEPS);
     checkpoint = { plan, outputs: [], sources: [], completedSteps: 0, inProgressStep: null };
     completedSteps = 0;
-    await env.DB.prepare("UPDATE tasks SET status='running',progress=10,current_step=0,total_steps=?,plan_json=?,checkpoint_json=?,updated_at=? WHERE id=?")
+    const planSave = await env.DB.prepare("UPDATE tasks SET progress=10,current_step=0,total_steps=?,plan_json=?,checkpoint_json=?,updated_at=? WHERE id=? AND status IN ('planning','cancelled')")
       .bind(plan.length, JSON.stringify(plan), JSON.stringify(checkpoint), NOW(), id).run();
+    if (!planSave.meta || !planSave.meta.changes) {
+      const currentStatus = await taskStatus(env, id);
+      await safeTelegram(env, chatId, "Task " + id + " stopped during planning because its status changed to " + String(currentStatus || "unknown") + ". Plan checkpoint was not saved.");
+      return;
+    }
     await logTask(env, id, "info", "Plan created with " + plan.length + " steps.");
+    if (isTaskCancelled(await taskStatus(env, id))) {
+      await safeTelegram(env, chatId, "Task " + id + " was cancelled during planning. The plan checkpoint was saved.");
+      return;
+    }
   } else {
     await logTask(env, id, "info", "Resuming from checkpoint: " + completedSteps + "/" + plan.length + " steps already completed.");
     await safeTelegram(env, chatId, "Task " + id + " resumed from saved checkpoint (" + completedSteps + "/" + plan.length + " steps completed).");
