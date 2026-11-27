@@ -49,16 +49,18 @@ npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-Optional search and GitHub integration:
+Optional AI, search and GitHub integration:
 
 ```sh
+npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put TAVILY_API_KEY
 npx wrangler secret put GITHUB_TOKEN
 ```
 
-- Gemini provides Google Search grounding on research steps.
-- Workers AI binding is configured as `AI` and serves as a fallback model.
-- Tavily is used for explicit web-search excerpts when configured.
+- AI provider fallback order is Gemini, OpenRouter, then Cloudflare Workers AI. Gemini provides Google Search grounding on research steps when its key and API are available.
+- OpenRouter uses `OPENROUTER_MODEL` (default `openrouter/free`), which routes to currently available free models; free capacity is rate-limited and may be unavailable. Set `OPENROUTER_API_KEY` in Worker runtime secrets to enable it.
+- Workers AI binding is configured as `AI` and serves as the last fallback model.
+- Tavily is used for explicit web-search excerpts when configured. OpenRouter and Workers AI do not independently provide live web sources in this implementation.
 - GitHub integration includes read-only repository/status commands and an explicitly invoked `/github issue TITLE | DETAILS` command that creates an issue in the configured repository. Issue creation requires `GITHUB_TOKEN` with Issues write permission; AutoForge does not create issues autonomously without this explicit owner command.
 
 Never put secret values in this repository, Telegram logs, or chat screenshots.
