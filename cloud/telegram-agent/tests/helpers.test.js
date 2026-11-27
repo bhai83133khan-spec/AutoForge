@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -372,6 +372,35 @@ test("backlog and progress commands reply with honest reports", async () => {
     assert.equal(replies.length, 2);
     assert.match(replies[0], /Prioritized backlog/);
     assert.match(replies[1], /OVERALL VERIFIED 100%: NO/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("Workers AI response parser supports common nested and multipart response formats", () => {
+  assert.equal(extractWorkersAIText({ response: "  response field  " }), "response field");
+  assert.equal(extractWorkersAIText({ result: { text: "nested text" } }), "nested text");
+  assert.equal(extractWorkersAIText({ choices: [{ message: { content: "choice text" } }] }), "choice text");
+  assert.equal(extractWorkersAIText({ response: [{ text: "part one" }, { content: "part two" }] }), "part one\\npart two");
+  assert.equal(extractWorkersAIText({}), "");
+});
+
+test("Gemini model fallback retries a secondary model before failing over providers", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes("gemini-3.8-flash")) return new Response(JSON.stringify({ error: { message: "model unavailable" } }), { status: 404 });
+      if (String(url).includes("gemini-3.5-flash-lite")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini secondary model answer" }] } }] }), { status: 200 });
+      throw new Error("Unexpected mocked URL");
+    };
+    const result = await callAI({ GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.8-flash" }, "test");
+    assert.equal(result.text, "Gemini secondary model answer");
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /gemini-3\.8-flash/);
+    assert.match(calls[1], /gemini-3\.5-flash-lite/);
   } finally {
     globalThis.fetch = originalFetch;
   }
