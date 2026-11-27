@@ -20,7 +20,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - `/task <goal>` — create autonomous task
 - `/research <topic>` — research task
 - `/tasks`, `/status`, `/agent`
-- `/github` (repository and latest CI workflow status), `/github file PATH` (read a repository file), `/github tree [PREFIX]` (list files), `/github commits` (recent commits), `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
+- `/github` (repository and latest CI workflow status), `/github file PATH` (read a repository file), `/github tree [PREFIX]` (list files), `/github commits; `/github issue TITLE | DETAILS` to create an issue with explicit command` (recent commits), `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
 - `/retry TASK-ID`, `/cancel TASK-ID`
 - `/settings`, `/build`
 
