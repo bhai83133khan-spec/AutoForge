@@ -12,7 +12,7 @@ on:
         description: "Switch Telegram webhook to the deployed AutoForge Worker after health verification"
         required: true
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -202,7 +202,10 @@ jobs:
         if: inputs.confirm_webhook == true
         run: |
           set -euo pipefail
-          webhook_url="https://autoforge-agent-core.bhai83133khan.workers.dev/telegram/webhook"
+          subdomain_json=$(curl -sS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain")
+          subdomain=$(jq -r ".result.subdomain // empty" <<< "$subdomain_json")
+          if [ -z "$subdomain" ]; then echo "::error::Could not resolve Workers subdomain."; exit 1; fi
+          webhook_url="https://autoforge-agent-core.$subdomain.workers.dev/telegram/webhook"
           response=$(curl -sS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
             -d "url=${webhook_url}" \
             -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}")
