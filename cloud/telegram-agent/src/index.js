@@ -556,8 +556,21 @@ async function processTask(env, task) {
     await logTask(env, id, "info", "Planning started.");
     await safeTelegram(env, chatId, "Task " + id + " started. Planning and agent execution...");
     const planPrompt = "You are AutoForge Planner. Create a practical plan of 2 to 4 steps for the user task. Include a researcher step for live-information tasks. Return only valid JSON with a steps array. Each step must have title, role (planner, researcher, developer, or tester), and description. Do not claim actions or tool access. User task: " + task.title;
-    const planResult = await callAI(env, planPrompt, false, true);
-    plan = parsePlan(planResult.text, task.title);
+    let planResult = null;
+    try {
+      planResult = await callAI(env, planPrompt, false, true);
+      plan = parsePlan(planResult.text, task.title);
+      await logTask(env, id, "info", "AI planner returned a plan.");
+    } catch (plannerError) {
+      // Do not let planning-provider outages prevent task execution from starting.
+      const plannerFailure = String(plannerError && plannerError.message || plannerError).slice(0, 700);
+      await logTask(env, id, "warn", "AI planning failed; using deterministic fallback plan. Cause: " + plannerFailure);
+      plan = [
+        { title: "Analyze request and constraints", role: "planner", description: "Break down the request into concrete requirements, identify constraints, and determine what evidence or tools are needed. Task: " + task.title },
+        { title: "Execute the main task", role: "developer", description: "Carry out the requested task using available capabilities. If tools or live access are unavailable, clearly report the limitation and provide the best supported result. Task: " + task.title },
+        { title: "Verify and report", role: "tester", description: "Check the work for completeness and factual support, then provide a final report with completed items, blockers, and next steps. Task: " + task.title }
+      ];
+    }
     if (task.task_type === "research" && !plan.some((step) => step.role === "researcher")) {
       plan.unshift({ title: "Research current sources", role: "researcher", description: "Find current credible sources about: " + task.title });
     }
