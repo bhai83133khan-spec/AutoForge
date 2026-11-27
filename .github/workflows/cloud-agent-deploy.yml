@@ -101,11 +101,11 @@ jobs:
           from pathlib import Path
           p = Path("wrangler.toml")
           config = p.read_text()
-          config, n = re.subn(r'(?m)^database_id\\s*=\\s*"[^"]+"$', f'database_id = "{os.environ["D1_DATABASE_ID"]}"', config, count=1)
+          config, n = re.subn(r'(?m)^database_id\s*=\s*"[^"]+"$', f'database_id = "{os.environ["D1_DATABASE_ID"]}"', config, count=1)
           if n != 1:
               raise SystemExit("Expected exactly one D1 database_id binding in wrangler.toml")
-          if not re.search(r'(?m)^account_id\\s*=', config):
-              config = re.sub(r'(?m)^(name\\s*=\\s*"autoforge-agent-core")$', r'\\1\\naccount_id = "' + os.environ["CF_ACCOUNT"] + '"', config, count=1)
+          if not re.search(r'(?m)^account_id\s*=', config):
+              config = re.sub(r'(?m)^(name\s*=\s*"autoforge-agent-core")$', r'\1\naccount_id = "' + os.environ["CF_ACCOUNT"] + '"', config, count=1)
           p.write_text(config)
           PY
           npm run preflight
@@ -120,7 +120,7 @@ jobs:
           from pathlib import Path
           p=Path("wrangler.toml")
           config=p.read_text()
-          config, n = re.subn(r'(?ms)^\\[secrets\\]\\nrequired\\s*=\\s*\\[[^\\]]*\\]\\n?', '', config, count=1)
+          config, n = re.subn(r'(?ms)^\[secrets\]\nrequired\s*=\s*\[[^\]]*\]\n?', '', config, count=1)
           if n != 1:
               raise SystemExit("Required-secret block not found; refusing bootstrap deploy")
           p.write_text(config)
