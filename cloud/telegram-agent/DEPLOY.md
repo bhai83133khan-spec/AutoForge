@@ -90,7 +90,7 @@ To run the deploy: GitHub → Actions → **Cloud Agent Deploy** → Run workflo
 
 After a successful health check, review the live Worker before manually switching Telegram's webhook using the instructions in section 7 below.
 
-## 5. Deploy separate Worker
+## 6. Deploy separate Worker
 
 ```sh
 npx wrangler deploy
@@ -98,7 +98,7 @@ npx wrangler deploy
 
 The Worker name in Wrangler config is `autoforge-agent-core`. Keep the existing echo Worker untouched until the new backend's health check and webhook tests are verified.
 
-## 6. Health check
+## 7. Health check
 
 Open:
 
@@ -108,7 +108,7 @@ https://autoforge-agent-core.<your-workers-subdomain>.workers.dev/health
 
 Expected JSON includes service name, mode `telegram-only`, configuration-presence flags and readiness. `status: ready` requires a reachable D1 binding plus Telegram token, owner ID, and webhook secret. Missing config or D1 health returns `status: degraded`. It never returns secret values.
 
-## 7. Switch Telegram webhook (only after verification)
+## 8. Switch Telegram webhook (only after verification)
 
 Set environment variables in your shell without committing them:
 
@@ -123,7 +123,7 @@ curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 
 **Switching webhook replaces the bot's current webhook.** Save the existing webhook URL first so you can restore it if necessary.
 
-## 8. Smoke test
+## 9. Smoke test
 
 - Send `/start`
 - Send `/status`
@@ -132,7 +132,7 @@ curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 - Try `/research Cloudflare Workers D1 task queue` after Gemini or Tavily is configured
 - Try `/github`
 
-## Known limitations in this initial implementation
+## 10. Known limitations in this initial implementation
 
 - Task steps are sequential; no independent parallel agents.
 - AI can research and produce analysis/code suggestions but does not yet execute arbitrary GitHub writes or external side effects.
@@ -140,7 +140,7 @@ curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 - The Worker processes one queued task per cron tick, with a D1 lock and stale-task recovery.
 - Deployment and Telegram webhook switch have not been performed by this repository automation.
 
-## Automatic retry and recovery
+## 11. Automatic retry and recovery
 
 Migration `0002_auto_retry.sql` adds durable retry scheduling. Migration `0003_task_checkpoints.sql` adds durable step checkpoints and resume support. Tasks default to three total attempts. Failed executions are re-queued with exponential backoff (30s, 60s, 120s; capped at 300s). Stale tasks are automatically queued when attempts remain. The minute Cron Trigger picks tasks whose `next_run_at` is due. Migration `0003_task_checkpoints.sql` stores the execution plan, completed step outputs, source list, and step cursor; recovery resumes at the first uncompleted step, and a task that completed all steps but crashed during final reporting resumes at finalization. Apply all migrations before deploying:
 
@@ -149,12 +149,12 @@ npx wrangler d1 migrations apply autoforge-tasks --remote
 ```
 
 
-## GitHub read commands
+## 12. GitHub read commands
 
 The Telegram owner can use /github for repository/CI status, /github file cloud/telegram-agent/src/index.js to read a text file, /github tree cloud/telegram-agent to list paths, and /github commits to see the latest commits. These are read-only operations. File paths are validated to reject absolute paths and traversal segments. Files are capped in Telegram output.
 
 
-## Deployment readiness changes (2026-11-27)
+## 13. Deployment readiness changes (2026-11-27)
 
 - `wrangler.toml` declares required Telegram secrets so Wrangler can reject deploys when they are missing.
 - `npm run preflight` checks for a real D1 ID and migration files; `npm run deploy` and `npm run migrate:remote` run this guard first.
