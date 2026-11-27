@@ -5,6 +5,7 @@ on:
     paths:
       - "cloud/telegram-agent/**"
       - ".github/workflows/cloud-agent-tests.yml"
+      - ".github/workflows/cloud-agent-deploy.yml"
   pull_request:
     paths:
       - "cloud/telegram-agent/**"
@@ -25,5 +26,7 @@ jobs:
           node-version: "22"
       - name: Syntax check
         run: npm run check
+      - name: Validate deployment workflow YAML
+        run: npx --yes prettier@3 --parser yaml ../../.github/workflows/cloud-agent-deploy.yml >/dev/null
       - name: Unit tests
         run: npm test
