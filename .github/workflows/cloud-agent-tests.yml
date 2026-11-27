@@ -36,20 +36,10 @@ jobs:
           trap 'cp /tmp/wrangler-ci-original.toml wrangler.toml' EXIT
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("wrangler.toml")
           config = p.read_text()
-          import re
-          match = re.search(r'(?m)^database_id\\s*=\\s*"([a-fA-F0-9-]+)"
-          required_block = '[secrets]\nrequired = ["TELEGRAM_BOT_TOKEN", "OWNER_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"]\n\n'
-          if required_block not in config:
-              raise SystemExit("Required-secret block missing from Wrangler config")
-          config = config.replace(required_block, "", 1)
-          p.write_text(config)
-          PY
-          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/autoforge-worker-dry-run --config wrangler.toml
-      - name: Unit tests
-        run: npm test
-, config)
+          match = re.search(r'(?m)^database_id\\s*=\\s*"([a-fA-F0-9-]+)"$', config)
           if not match or not re.fullmatch(r'[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}', match.group(1)):
               raise SystemExit("D1 database ID is not a valid UUID")
           config = config.replace(match.group(0), 'database_id = "00000000-0000-0000-0000-000000000000"')
