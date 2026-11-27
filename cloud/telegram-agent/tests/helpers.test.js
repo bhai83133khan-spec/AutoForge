@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
+import { parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
+
+test("cancelled is a terminal task state", () => {
+  assert.equal(isTaskCancelled("cancelled"), true);
+  assert.equal(isTaskCancelled("running"), false);
+  assert.equal(isTaskCancelled("completed"), false);
+});
 
 test("parseCommand recognizes bot commands with args", () => {
   assert.deepEqual(parseCommand("/research solar panel basics"), { command: "research", args: "solar panel basics" });
