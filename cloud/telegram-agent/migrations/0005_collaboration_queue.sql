@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS resource_ledger (
 );
 
 CREATE TABLE IF NOT EXISTS payment_gates (
-  id TEXT PRIMARY PRIMARY KEY,
+  id TEXT PRIMARY KEY,
   task_id TEXT NOT NULL DEFAULT '',
   resource_name TEXT NOT NULL,
   reason TEXT NOT NULL,
