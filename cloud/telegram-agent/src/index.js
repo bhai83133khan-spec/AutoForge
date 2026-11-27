@@ -391,14 +391,18 @@ async function tavilySearch(env, query) {
   return { sources, context };
 }
 
+export function isTaskCancelled(status) {
+  return status === "cancelled";
+}
+
 async function taskStatus(env, id) {
   const row = await env.DB.prepare("SELECT status FROM tasks WHERE id=?").bind(id).first();
   return row && row.status;
 }
 
 async function updateTask(env, id, values) {
-  await env.DB.prepare("UPDATE tasks SET status=?,progress=?,current_step=?,total_steps=?,updated_at=? WHERE id=?")
-    .bind(values.status, values.progress, values.currentStep, values.totalSteps, NOW(), id).run();
+  return env.DB.prepare("UPDATE tasks SET progress=?,current_step=?,total_steps=?,updated_at=? WHERE id=? AND status='running'")
+    .bind(values.progress, values.currentStep, values.totalSteps, NOW(), id).run();
 }
 
 async function processTask(env, task) {
@@ -456,16 +460,30 @@ async function processTask(env, task) {
     completedSteps = i + 1;
     checkpoint = { plan, outputs, sources: allSources, completedSteps, inProgressStep: null };
     const completedProgress = taskProgressForStep(completedSteps, plan.length);
-    await env.DB.prepare("UPDATE tasks SET status='running',progress=?,current_step=?,total_steps=?,checkpoint_json=?,updated_at=? WHERE id=?")
+    const checkpointSave = await env.DB.prepare("UPDATE tasks SET progress=?,current_step=?,total_steps=?,checkpoint_json=?,updated_at=? WHERE id=? AND status IN ('running','cancelled')")
       .bind(completedProgress, completedSteps, plan.length, JSON.stringify(checkpoint), NOW(), id).run();
+    if (!checkpointSave.meta || !checkpointSave.meta.changes) {
+      const currentStatus = await taskStatus(env, id);
+      await safeTelegram(env, chatId, "Task " + id + " stopped because its status changed to " + String(currentStatus || "unknown") + ". Saved checkpoint was not overwritten.");
+      return;
+    }
     await logTask(env, id, "info", "Step " + completedSteps + " completed; progress " + completedProgress + "%; checkpoint saved.");
+    if (isTaskCancelled(await taskStatus(env, id))) {
+      await safeTelegram(env, chatId, "Task " + id + " was cancelled after the current step. Its checkpoint has been saved.");
+      return;
+    }
   }
 
   if (await taskStatus(env, id) === "cancelled") {
     await safeTelegram(env, chatId, "Task " + id + " was cancelled.");
     return;
   }
-  await updateTask(env, id, { status: "running", progress: 90, currentStep: plan.length, totalSteps: plan.length });
+  const progressUpdate = await updateTask(env, id, { progress: 90, currentStep: plan.length, totalSteps: plan.length });
+  if (!progressUpdate || !progressUpdate.meta || !progressUpdate.meta.changes) {
+    const currentStatus = await taskStatus(env, id);
+    await safeTelegram(env, chatId, "Task " + id + " was not finalized because its status changed to " + String(currentStatus || "unknown") + ".");
+    return;
+  }
   const sources = normalizeSources(allSources);
   const finalPrompt = "You are AutoForge Reporter. Synthesize the work below into a final useful answer for the owner. Include completed work, limitations, and actionable result. Do not claim actions beyond those performed. " + (task.task_type === "research" && sources.length === 0 ? "IMPORTANT: No verified live sources were retrieved; explicitly say so and label knowledge as not live-verified. " : "") + "\nTask: " + task.title + "\nStep outputs:\n" + outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n") + "\nSources available:\n" + sources.map((s) => s.title + " — " + s.url).join("\n");
   let finalText;
@@ -473,8 +491,13 @@ async function processTask(env, task) {
   catch (_) { finalText = outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n"); }
   if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }
   const resultText = (task.task_type === "research" && sources.length === 0 ? "⚠️ Live research could not be verified because no live-search source was returned.\n\n" : "") + finalText + (sources.length ? "\n\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n") : "");
-  await env.DB.prepare("UPDATE tasks SET status='completed',progress=100,current_step=?,total_steps=?,result=?,sources_json=?,checkpoint_json=?,updated_at=?,completed_at=? WHERE id=?")
+  const finalUpdate = await env.DB.prepare("UPDATE tasks SET status='completed',progress=100,current_step=?,total_steps=?,result=?,sources_json=?,checkpoint_json=?,updated_at=?,completed_at=? WHERE id=? AND status='running'")
     .bind(plan.length, plan.length, resultText.slice(0, 25000), JSON.stringify(sources), JSON.stringify({ plan, outputs, sources, completedSteps: plan.length, inProgressStep: null }), NOW(), NOW(), id).run();
+  if (!finalUpdate.meta || !finalUpdate.meta.changes) {
+    const currentStatus = await taskStatus(env, id);
+    await safeTelegram(env, chatId, isTaskCancelled(currentStatus) ? "Task " + id + " was cancelled before finalization." : "Task " + id + " finalization skipped because status changed to " + String(currentStatus || "unknown") + ".");
+    return;
+  }
   await logTask(env, id, "info", "Task completed; final result saved.");
   await safeTelegram(env, chatId, "Task " + id + " COMPLETED (100%)\n\n" + resultText);
 }
