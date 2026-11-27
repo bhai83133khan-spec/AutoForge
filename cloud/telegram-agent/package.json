@@ -5,8 +5,9 @@
   "scripts": {
     "test": "node --test",
     "check": "node --check src/index.js",
+    "preflight": "node scripts/preflight.js",
     "dev": "npx wrangler dev",
-    "deploy": "npx wrangler deploy",
-    "migrate:remote": "npx wrangler d1 migrations apply autoforge-tasks --remote"
+    "deploy": "npm run preflight && npx wrangler deploy",
+    "migrate:remote": "npm run preflight && npx wrangler d1 migrations apply autoforge-tasks --remote"
   }
 }
