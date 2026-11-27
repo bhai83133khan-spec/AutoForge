@@ -30,12 +30,12 @@ test("plain text is treated as task input", () => {
 });
 
 test("chunkText splits long text while preserving whitespace and Unicode boundaries", () => {
-  const source = "alpha\\n" + "x".repeat(4000) + "\\nomega";
+  const source = "alpha\n" + "x".repeat(4000) + "\nomega";
   const chunks = chunkText(source, 800);
   assert.ok(chunks.length > 1);
   assert.equal(chunks.join(""), source);
   assert.ok(chunks.every((chunk) => chunk.length <= 800));
-  const unicodeSource = "line one\\n\\n  " + "😀".repeat(4) + " final";
+  const unicodeSource = "line one\n\n  " + "😀".repeat(4) + " final";
   const unicodeChunks = chunkText(unicodeSource, 5);
   assert.equal(unicodeChunks.join(""), unicodeSource);
   assert.ok(unicodeChunks.every((chunk) => {
@@ -442,8 +442,8 @@ test("Gemini model fallback retries a secondary model before failing over provid
 });
 
 test("GitHub edit parser accepts complete file content and limits targets to source and tests", () => {
-  const parsed = parseGitHubEditInput("cloud/telegram-agent/src/example.js | const ok = true;\\n");
-  assert.deepEqual(parsed, { path: "cloud/telegram-agent/src/example.js", content: "const ok = true;\\n" });
+  const parsed = parseGitHubEditInput("cloud/telegram-agent/src/example.js | const ok = true;\n");
+  assert.deepEqual(parsed, { path: "cloud/telegram-agent/src/example.js", content: "const ok = true;\n" });
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/example.js"), true);
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/example.test.js"), true);
   assert.equal(isAllowedGitHubEditPath(".github/workflows/ci.yml"), false);
