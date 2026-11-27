@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, chunkText, normalizeSources, parsePlan } from "../src/index.js";
+import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView } from "../src/index.js";
 
 test("parseCommand recognizes bot commands with args", () => {
   assert.deepEqual(parseCommand("/research solar panel basics"), { command: "research", args: "solar panel basics" });
@@ -49,4 +49,28 @@ test("parsePlan safely falls back for invalid model JSON", () => {
   const parsed = parsePlan("not json", "fallback task");
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].description, "fallback task");
+});
+
+
+test("formatTaskView includes plan, result, progress and sources for completed tasks", () => {
+  const formatted = formatTaskView({
+    id: "AF-TEST1234", title: "Research topic", status: "completed", progress: 100,
+    current_step: 2, total_steps: 2,
+    plan_json: JSON.stringify([{ role: "researcher", title: "Search", description: "Find sources" }]),
+    result: "Final findings", sources_json: JSON.stringify([{ title: "Docs", url: "https://example.com/docs" }]), error: ""
+  });
+  assert.match(formatted, /COMPLETED \(100%\)/);
+  assert.match(formatted, /Steps: 2\/2/);
+  assert.match(formatted, /Find sources/);
+  assert.match(formatted, /Final findings/);
+  assert.match(formatted, /https:\/\/example\.com\/docs/);
+});
+
+test("formatTaskView shows waiting guidance for tasks without result", () => {
+  const formatted = formatTaskView({
+    id: "AF-TEST5678", title: "Pending task", status: "running", progress: 35,
+    current_step: 1, total_steps: 3, plan_json: "invalid", result: "", sources_json: "invalid", error: ""
+  });
+  assert.match(formatted, /RUNNING \(35%\)/);
+  assert.match(formatted, /No final result saved yet/);
 });
