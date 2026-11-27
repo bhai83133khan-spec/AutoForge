@@ -650,13 +650,13 @@ async function webhook(request, env) {
   if (request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("Forbidden", { status: 403 });
   let update;
   try { update = await request.json(); } catch (_) { return new Response("Invalid JSON", { status: 400 }); }
+  const message = update.message || update.edited_message;
+  if (!message || !message.text || !message.from || !message.chat) return new Response("ok");
+  if (String(message.from.id) !== String(env.OWNER_CHAT_ID) || message.chat.type !== "private") return new Response("ok");
   if (update.update_id !== undefined) {
     const inserted = await env.DB.prepare("INSERT OR IGNORE INTO telegram_updates(update_id,received_at) VALUES(?,?)").bind(update.update_id, NOW()).run();
     if (inserted.meta && inserted.meta.changes === 0) return new Response("ok");
   }
-  const message = update.message || update.edited_message;
-  if (!message || !message.text || !message.from) return new Response("ok");
-  if (String(message.from.id) !== String(env.OWNER_CHAT_ID) || message.chat.type !== "private") return new Response("ok");
   try { await handleMessage(env, String(message.chat.id), message.text); }
   catch (error) {
     console.error("Telegram handler error:", error.message);
