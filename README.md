@@ -12,7 +12,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - **Cloudflare Workers AI:** optional/fallback model via the AI binding.
 - **Gemini API:** optional planner/reasoner; Google Search grounding for research when configured.
 - **Tavily:** optional live web-search fallback when configured.
-- **GitHub API:** public repository read/status integration; write actions are not yet exposed to the task runner.
+- **GitHub API:** public repository read/status and latest Actions workflow lookup; write actions are not yet exposed to the task runner.
 
 ## Commands
 
@@ -20,7 +20,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - `/task <goal>` — create autonomous task
 - `/research <topic>` — research task
 - `/tasks`, `/status`, `/agent`
-- `/github`, `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
+- `/github` (repository and latest CI workflow status), `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
 - `/retry TASK-ID`, `/cancel TASK-ID`
 - `/settings`, `/build`
 
