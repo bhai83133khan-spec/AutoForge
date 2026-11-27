@@ -1,0 +1,21 @@
+name: Live Worker Health Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  live-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check Cloudflare Worker HTTP response
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --max-time 20 https://proud-shape-54caautoforge-telegram.bhai83133khan.workers.dev/)"
+          echo "$response"
+          echo "$response" | jq -e '.service == "AutoForge Telegram Agent Core" and .readiness == true and .status == "ready"'
