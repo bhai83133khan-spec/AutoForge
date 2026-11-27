@@ -16,7 +16,7 @@ async function runOpenAICheckpointReview(env, snapshot) {
   try {
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
-      headers: { "Authorization": "Bearer " + env.OPENAI_API_KEY, " "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ model: env.OPENAI_CHECKPOINT_MODEL || "gpt-4.1-mini", messages: [{ role: "user", content: prompt }], max_tokens: 220, temperature: 0.2 })
     });
     if (!response.ok) { console.error("OpenAI checkpoint review HTTP", response.status); return null; }
