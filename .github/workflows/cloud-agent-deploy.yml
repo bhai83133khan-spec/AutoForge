@@ -68,15 +68,20 @@ jobs:
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          list_json=$(curl -sS --max-time 30 -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database?name=autoforge-tasks&per_page=100")
+          list_json=$(curl -sS --max-time 30 -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database?per_page=100")
           if ! jq -e '.success == true' >/dev/null <<< "$list_json"; then
             echo "::error::Cloudflare D1 list failed. Check token permissions (D1 Read/Write) and account ID."
             jq -r '.errors[]?.message // empty' <<< "$list_json" | head -n 3
             exit 1
           fi
-          database_id=$(jq -r '.result[] | select(.name == "autoforge-tasks") | .uuid' <<< "$list_json" | head -n 1)
+          # Reuse the database the owner already created (autoforge-task), or
+          # the legacy plural name if it exists. Prefer the singular name.
+          database=$(jq -c '[.result[] | select(.name == "autoforge-task" or .name == "autoforge-tasks")] | sort_by(if .name == "autoforge-task" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
+          database_name=$(jq -r '.name // empty' <<< "$database")
+          database_id=$(jq -r '.uuid // empty' <<< "$database")
           if [ -z "$database_id" ]; then
-            create_json=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" --data '{"name":"autoforge-tasks","primary_location_hint":"apac"}')
+            database_name="autoforge-task"
+            create_json=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" --data "{\"name\":\"$database_name\",\"primary_location_hint\":\"apac\"}")
             if ! jq -e '.success == true' >/dev/null <<< "$create_json"; then
               echo "::error::Cloudflare D1 creation failed. Check token D1 Write permission."
               jq -r '.errors[]?.message // empty' <<< "$create_json" | head -n 3
@@ -84,15 +89,17 @@ jobs:
             fi
             database_id=$(jq -r '.result.uuid // empty' <<< "$create_json")
           fi
-          if ! [[ "$database_id" =~ ^[a-fA-F0-9-]{36}$ ]]; then
-            echo "::error::Cloudflare returned an invalid D1 UUID; refusing to patch config."
+          if ! [[ "$database_id" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]] || ! [[ "$database_name" == "autoforge-task" || "$database_name" == "autoforge-tasks" ]]; then
+            echo "::error::Cloudflare returned an invalid D1 database name or UUID; refusing to patch config."
             exit 1
           fi
           echo "database_id=$database_id" >> "$GITHUB_OUTPUT"
-          echo "D1 database autoforge-tasks found/created successfully."
+          echo "database_name=$database_name" >> "$GITHUB_OUTPUT"
+          echo "D1 database $database_name found/created successfully."
       - name: Configure runner-local Wrangler file and preflight
         env:
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+          D1_DATABASE_NAME: ${{ steps.d1.outputs.database_name }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
@@ -104,13 +111,18 @@ jobs:
           config, n = re.subn(r'(?m)^database_id\s*=\s*"[^"]+"$', f'database_id = "{os.environ["D1_DATABASE_ID"]}"', config, count=1)
           if n != 1:
               raise SystemExit("Expected exactly one D1 database_id binding in wrangler.toml")
+          config, n = re.subn(r'(?m)^database_name\s*=\s*"[^"]+"$', f'database_name = "{os.environ["D1_DATABASE_NAME"]}"', config, count=1)
+          if n != 1:
+              raise SystemExit("Expected exactly one D1 database_name binding in wrangler.toml")
           if not re.search(r'(?m)^account_id\s*=', config):
-              config = re.sub(r'(?m)^(name\s*=\s*"autoforge-agent-core")$', r'\1\naccount_id = "' + os.environ["CF_ACCOUNT"] + '"', config, count=1)
+            config = re.sub(r'(?m)^(name\s*=\s*"autoforge-agent-core")$', r'\1\naccount_id = "' + os.environ["CF_ACCOUNT"] + '"', config, count=1)
           p.write_text(config)
           PY
           npm run preflight
       - name: Apply remote migrations
-        run: npx --yes wrangler@4 d1 migrations apply autoforge-tasks --remote --config wrangler.toml
+        env:
+          D1_DATABASE_NAME: ${{ steps.d1.outputs.database_name }}
+        run: npx --yes wrangler@4 d1 migrations apply "$D1_DATABASE_NAME" --remote --config wrangler.toml
       - name: Bootstrap Worker without required-secret gate
         run: |
           set -euo pipefail
