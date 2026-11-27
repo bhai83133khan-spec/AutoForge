@@ -238,8 +238,8 @@ async function handleMessage(env, chatId, text) {
       console.error("Status task-count query failed:", String(error?.message || error).slice(0, 300));
     }
     const workerStatus = d1 === "connected" ? "online" : "degraded";
-    const tasksStatus = d1 === "connected" ? (lines.join("\\n") || "No tasks yet") : "Unavailable (D1 query failed)";
-    return telegram(env, chatId, "AutoForge Cloud status\\nWorker: " + workerStatus + "\\nD1: " + d1 + "\\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\\n\\nTasks:\\n" + tasksStatus);
+    const tasksStatus = d1 === "connected" ? (lines.join("\n") || "No tasks yet") : "Unavailable (D1 query failed)";
+    return telegram(env, chatId, "AutoForge Cloud status\nWorker: " + workerStatus + "\nD1: " + d1 + "\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + tasksStatus);
   }
   if (cmd === "collaboration" || cmd === "assistance") {
     try {
