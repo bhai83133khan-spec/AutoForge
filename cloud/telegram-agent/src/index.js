@@ -325,8 +325,8 @@ async function processQueue(env) {
 }
 
 async function webhook(request, env) {
-  if (!env.DB || !env.TELEGRAM_BOT_TOKEN || !env.OWNER_CHAT_ID) return new Response("Missing required Worker configuration", { status: 503 });
-  if (env.TELEGRAM_WEBHOOK_SECRET && request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("Forbidden", { status: 403 });
+  if (!env.DB || !env.TELEGRAM_BOT_TOKEN || !env.OWNER_CHAT_ID || !env.TELEGRAM_WEBHOOK_SECRET) return new Response("Missing required Worker configuration", { status: 503 });
+  if (request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("Forbidden", { status: 403 });
   let update;
   try { update = await request.json(); } catch (_) { return new Response("Invalid JSON", { status: 400 }); }
   if (update.update_id !== undefined) {
