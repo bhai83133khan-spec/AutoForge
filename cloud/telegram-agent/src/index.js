@@ -56,6 +56,13 @@ export function formatTaskView(task) {
   if (plan.length) lines.push("\nPlan:\n" + plan.map((s, i) => (i + 1) + ". [" + (s.role || "agent") + "] " + s.title + (s.description ? "\n   " + s.description : "")).join("\n"));
   if (task.error) lines.push("\nError:\n" + task.error);
   if (task.result) lines.push("\nResult:\n" + task.result);
+  if (!task.result && task.checkpoint_json) {
+    const checkpoint = parseCheckpoint(task.checkpoint_json);
+    if (checkpoint.outputs.length) {
+      lines.push("\nSaved checkpoint outputs:\n" + checkpoint.outputs.map((o, i) => (i + 1) + ". " + o.title + "\n" + o.output.slice(0, 500)).join("\n\n"));
+    }
+    if (checkpoint.inProgressStep !== null) lines.push("\nLast started step: " + (checkpoint.inProgressStep + 1) + "/" + checkpoint.plan.length + " (will be retried after recovery)");
+  }
   if (sources.length) lines.push("\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n"));
   if (!task.result && task.status !== "completed") lines.push("\nNo final result saved yet. Use /logs " + task.id + " to see recent activity.");
   return lines.join("\n");
@@ -202,7 +209,7 @@ async function handleMessage(env, chatId, text) {
       if (!latest) return telegram(env, chatId, "No tasks found. Send a task first.");
       taskId = latest.id;
     }
-    const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,plan_json,result,sources_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
+    const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,plan_json,result,sources_json,checkpoint_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
     if (!task) return telegram(env, chatId, "Task not found: " + taskId);
     return telegram(env, chatId, formatTaskView(task));
   }
