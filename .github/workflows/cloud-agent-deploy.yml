@@ -42,7 +42,11 @@ jobs:
             if [ -z "${!name}" ]; then missing+=("$name"); fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Missing GitHub Actions secrets: ${missing[*]}. Agent secrets are not available to Actions."
+            echo "::error::These GitHub Actions secrets are empty or unavailable to this workflow: ${missing[*]}. The repository secret names may be present in Settings but values may be unavailable to Actions (for example, if stored in a different repository or secret scope)."
+            echo "Secret-presence diagnostic (values are never printed):"
+            for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TELEGRAM_BOT_TOKEN OWNER_CHAT_ID TELEGRAM_WEBHOOK_SECRET; do
+              if [ -n "${!name}" ]; then echo "${name}=SET"; else echo "${name}=EMPTY"; fi
+            done
             exit 1
           fi
           if ! [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then
