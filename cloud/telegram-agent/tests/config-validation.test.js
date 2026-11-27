@@ -13,9 +13,10 @@ test("D1 database ID validation rejects placeholders and malformed identifiers",
   }
 });
 
-test("D1 database name validation allows configured singular and plural names only", async () => {
-  assert.equal(isValidD1DatabaseName("autoforge-task"), true);
-  assert.equal(isValidD1DatabaseName("autoforge-tasks"), true);
+test("D1 database name validation accepts only autoforge-", () => {
+  assert.equal(isValidD1DatabaseName("autoforge-"), true);
+  assert.equal(isValidD1DatabaseName("autoforge-task"), false);
+  assert.equal(isValidD1DatabaseName("autoforge-tasks"), false);
   for (const value of ["", "autoforge", "autoforge-task ", "autoforge-tasks-extra", "REPLACE_WITH_D1_DATABASE_NAME"]) {
     assert.equal(isValidD1DatabaseName(value), false, String(value));
   }
