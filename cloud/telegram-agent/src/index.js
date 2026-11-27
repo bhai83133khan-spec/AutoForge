@@ -152,7 +152,7 @@ function helpText() {
 
 async function githubStatus(env) {
   const repo = env.GITHUB_REPO || DEFAULT_REPO;
-  const headers = { accept: "application/vnd.github+json" };
+  const headers = { accept: "application/vnd.github+json", "user-agent": "AutoForge-Agent" };
   if (env.GITHUB_TOKEN) headers.authorization = "Bearer " + env.GITHUB_TOKEN;
   try {
     const res = await fetch("https://api.github.com/repos/" + repo, { headers, signal: AbortSignal.timeout(15000) });
