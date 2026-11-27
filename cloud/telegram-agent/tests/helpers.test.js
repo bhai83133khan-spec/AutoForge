@@ -29,12 +29,18 @@ test("plain text is treated as task input", () => {
   assert.deepEqual(parseCommand("Create a simple reminder bot"), { command: "task", args: "Create a simple reminder bot" });
 });
 
-test("chunkText splits long text and preserves all content", () => {
-  const source = "alpha\n" + "x".repeat(4000) + "\nomega";
+test("chunkText splits long text while preserving whitespace and Unicode boundaries", () => {
+  const source = "alpha\\n" + "x".repeat(4000) + "\\nomega";
   const chunks = chunkText(source, 800);
   assert.ok(chunks.length > 1);
-  assert.equal(chunks.join("").replace(/\n/g, ""), source.replace(/\n/g, ""));
+  assert.equal(chunks.join(""), source);
   assert.ok(chunks.every((chunk) => chunk.length <= 800));
+  const unicodeSource = "line one\\n\\n  " + "😀".repeat(4) + " final";
+  const unicodeChunks = chunkText(unicodeSource, 5);
+  assert.equal(unicodeChunks.join(""), unicodeSource);
+  assert.ok(unicodeChunks.every((chunk) => !/[\\uD800-\\uDBFF]$/.test(chunk) && !/^[\\uDC00-\\uDFFF]/.test(chunk)));
+  assert.deepEqual(chunkText("😀x", 1), ["😀", "x"]);
+  assert.equal(chunkText("abc", 0).join(""), "abc");
 });
 
 test("normalizeSources keeps only valid unique HTTP URLs and rejects malformed or credentialed URLs", () => {
