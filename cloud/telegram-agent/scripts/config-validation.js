@@ -3,5 +3,5 @@ export function isValidD1DatabaseId(value) {
 }
 
 export function isValidD1DatabaseName(value) {
-  return ["autoforge-task", "autoforge-tasks"].includes(String(value || ""));
+  return ["autoforge-"].includes(String(value || ""));
 }
