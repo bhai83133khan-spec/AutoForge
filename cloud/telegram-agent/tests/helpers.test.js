@@ -60,7 +60,7 @@ test("formatTaskView includes plan, result, progress and sources for completed t
     result: "Final findings", sources_json: JSON.stringify([{ title: "Docs", url: "https://example.com/docs" }]), error: ""
   });
   assert.match(formatted, /COMPLETED \(100%\)/);
-  assert.match(formatted, /Steps: 2\/2/);
+  assert.match(formatted, /Steps completed: 2\/2/);
   assert.match(formatted, /Find sources/);
   assert.match(formatted, /Final findings/);
   assert.match(formatted, /https:\/\/example\.com\/docs/);
