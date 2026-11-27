@@ -38,14 +38,26 @@ export function parseCommand(text) {
 
 export function chunkText(text, limit = 3800) {
   const input = String(text || "");
-  if (input.length <= limit) return input ? [input] : [];
+  const maxLength = Number.isInteger(limit) && limit > 0 ? limit : 3800;
+  if (input.length <= maxLength) return input ? [input] : [];
   const chunks = [];
   let rest = input;
-  while (rest.length > limit) {
-    let cut = rest.lastIndexOf("\n", limit);
-    if (cut < limit * 0.55) cut = limit;
+  while (rest.length > maxLength) {
+    let cut = rest.lastIndexOf("\n", maxLength);
+    if (cut < maxLength * 0.55) cut = maxLength;
+    if (cut < maxLength) cut += 1;
+    if (cut > 0 && cut < rest.length) {
+      const before = rest.charCodeAt(cut - 1);
+      const after = rest.charCodeAt(cut);
+      if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) cut -= 1;
+    }
+    if (cut === 0 && rest.length >= 2) {
+      const first = rest.charCodeAt(0);
+      const second = rest.charCodeAt(1);
+      if (first >= 0xD800 && first <= 0xDBFF && second >= 0xDC00 && second <= 0xDFFF) cut = 2;
+    }
     chunks.push(rest.slice(0, cut));
-    rest = rest.slice(cut).trimStart();
+    rest = rest.slice(cut);
   }
   if (rest) chunks.push(rest);
   return chunks;
