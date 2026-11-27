@@ -65,6 +65,31 @@ npx wrangler secret put GITHUB_TOKEN
 
 Never put secret values in this repository, Telegram logs, or chat screenshots.
 
+## 5. GitHub Actions cloud deployment (manual)
+
+The repository includes a **Cloud Agent Deploy** workflow at `.github/workflows/cloud-agent-deploy.yml`. It provisions/reuses D1, applies migrations, bootstraps the separate Worker, sets runtime secrets, deploys it, and verifies `/health`. It **does not switch the Telegram webhook**.
+
+Important: **GitHub Agent secrets are separate from GitHub Actions secrets**. Values saved under Settings → Secrets and variables → Agents are not available to Actions. Add the following under Settings → Secrets and variables → Actions:
+
+Required:
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TELEGRAM_BOT_TOKEN`
+- `OWNER_CHAT_ID`
+- `TELEGRAM_WEBHOOK_SECRET`
+
+Optional:
+- `GEMINI_API_KEY`
+- `OPENROUTER_API_KEY`
+- `TAVILY_API_KEY`
+- `AUTOFORGE_GITHUB_TOKEN` (fine-grained token with Contents read and Issues write if you want the explicit issue-creation command)
+
+The Cloudflare token should have account-scoped D1 Read/Write, Workers Scripts Write, Workers Secrets Write, Workers AI Read, and Workers Metadata Read permissions. Use the account ID from Cloudflare's dashboard. Do not print token values.
+
+To run the deploy: GitHub → Actions → **Cloud Agent Deploy** → Run workflow → enable the confirmation checkbox. The workflow patches the D1 ID and account ID only on the runner; it does not commit them to the repository. It applies migrations before deployment, then checks that the live Worker reports `status: ready` and `d1: ok`. If a required Actions secret is missing or Cloudflare access is insufficient, it stops with an explicit blocker.
+
+After a successful health check, review the live Worker before manually switching Telegram's webhook using the instructions in section 7 below.
+
 ## 5. Deploy separate Worker
 
 ```sh
