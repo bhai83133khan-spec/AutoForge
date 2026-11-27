@@ -439,6 +439,8 @@ test("GitHub edit parser accepts complete file content and limits targets to sou
   assert.equal(isAllowedGitHubEditPath(".github/workflows/ci.yml"), false);
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/wrangler.toml"), false);
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/../secret.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/.env.local"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/.env.production"), false);
 });
 test("GitHub edit parser rejects empty, invalid, and oversized edits", () => {
   assert.match(parseGitHubEditInput("no separator").error, /Usage/);
