@@ -8,6 +8,6 @@
     "preflight": "node scripts/preflight.js",
     "dev": "npx wrangler dev",
     "deploy": "npm run preflight && npx wrangler deploy",
-    "migrate:remote": "npm run preflight && npx wrangler d1 migrations apply autoforge-task --remote"
+    "migrate:remote": "npm run preflight && npx wrangler d1 migrations apply autoforge- --remote"
   }
 }
