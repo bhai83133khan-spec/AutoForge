@@ -406,22 +406,36 @@ async function githubStatus(env) {
 }
 
 async function callGemini(env, prompt, search = false, jsonMode = false) {
-  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-  const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 5000 } };
-  if (jsonMode) payload.generationConfig.responseMimeType = "application/json";
-  if (search) payload.tools = [{ google_search: {} }];
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(50000)
-  });
-  const body = await response.json();
-  if (!response.ok) throw new Error("Gemini HTTP " + response.status + ": " + String(body.error && body.error.message || "API error").slice(0, 500));
-  const candidate = body.candidates && body.candidates[0];
-  const parts = candidate && candidate.content && candidate.content.parts || [];
-  const text = parts.map((p) => p.text || "").join("\n").trim();
-  const chunks = candidate && candidate.groundingMetadata && candidate.groundingMetadata.groundingChunks || [];
-  const sources = normalizeSources(chunks.map((c) => c.web).filter(Boolean));
-  if (!text) throw new Error("Gemini returned an empty response");
-  return { text, sources };
+  if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY secret is not configured");
+  const primary = env.GEMINI_MODEL || "gemini-3.8-flash";
+  // Model-level failover is independent from provider-level failover.
+  const models = [...new Set([primary, "gemini-3.5-flash-lite"].filter(Boolean))];
+  const errors = [];
+  for (const model of models) {
+    const payload = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 5000 } };
+    if (jsonMode) payload.generationConfig.responseMimeType = "application/json";
+    // Search grounding is attempted on the primary; the lightweight fallback remains a text model.
+    if (search && model === primary) payload.tools = [{ google_search: {} }];
+    try {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(50000)
+      });
+      let body;
+      try { body = await response.json(); } catch (_) { throw new Error("invalid JSON response"); }
+      if (!response.ok) throw new Error("HTTP " + response.status + ": " + String(body.error && body.error.message || "API error").slice(0, 350));
+      const candidate = body.candidates && body.candidates[0];
+      const parts = candidate && candidate.content && candidate.content.parts || [];
+      const text = parts.map((p) => p && p.text || "").join("\n").trim();
+      const chunks = candidate && candidate.groundingMetadata && candidate.groundingMetadata.groundingChunks || [];
+      const sources = normalizeSources(chunks.map((c) => c.web).filter(Boolean));
+      if (!text) throw new Error("empty response");
+      return { text, sources };
+    } catch (error) {
+      errors.push(model + ": " + String(error.message || error).slice(0, 220));
+      console.error("Gemini model failed; trying model fallback", model);
+    }
+  }
+  throw new Error("Gemini model fallback exhausted: " + errors.join(" | ").slice(0, 700));
 }
 
 export function extractOpenRouterText(body) {
@@ -456,15 +470,24 @@ async function callOpenRouter(env, prompt, jsonMode = false) {
   return { text, sources: [] };
 }
 
+export function extractWorkersAIText(response) {
+  if (typeof response === "string") return response.trim();
+  if (!response || typeof response !== "object") return "";
+  let text = response.response ?? response.output_text ?? response.text ??
+    (response.result && (response.result.response ?? response.result.output_text ?? response.result.text)) ??
+    (response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content);
+  if (Array.isArray(text)) return text.map((part) => typeof part === "string" ? part : String(part && (part.text || part.content) || "").trim()).filter(Boolean).join("\n").trim();
+  if (text && typeof text === "object") text = text.text ?? text.content ?? "";
+  return typeof text === "string" ? text.trim() : "";
+}
+
 async function callCloudflareAI(env, prompt) {
-  if (!env.AI) throw new Error("No AI provider configured. Set GEMINI_API_KEY or bind Cloudflare Workers AI.");
+  if (!env.AI) throw new Error("Cloudflare Workers AI binding is not configured");
   const model = env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash";
   const response = await env.AI.run(model, { messages: [{ role: "system", content: "You are AutoForge, a practical task agent. Be accurate, state limitations, and never claim an external action was done unless it was actually performed." }, { role: "user", content: prompt }], max_tokens: 4000 });
-  let text = typeof response === "string" ? response : response && (response.response || response.output_text || response.text || (response.result && (response.result.response || response.result.output_text || response.result.text)) || (response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content));
-  if (Array.isArray(text)) text = text.map((part) => typeof part === "string" ? part : String(part && (part.text || part.content) || "").trim()).filter(Boolean).join("\\n");
-  if (text && typeof text === "object") text = text.text || text.content || "";
+  const text = extractWorkersAIText(response);
   if (!text) throw new Error("Cloudflare AI returned an empty response (response format: " + Object.keys(response || {}).join(",") + ")");
-  return { text: String(text), sources: [] };
+  return { text, sources: [] };
 }
 
 export async function callAI(env, prompt, search = false, jsonMode = false) {
