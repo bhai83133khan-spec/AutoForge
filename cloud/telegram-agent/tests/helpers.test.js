@@ -241,9 +241,10 @@ test("AI provider falls back from Gemini to OpenRouter", async () => {
     };
     const result = await callAI({ GEMINI_API_KEY: "test-gemini-key", OPENROUTER_API_KEY: "test-openrouter-key" }, "test prompt");
     assert.equal(result.text, "OpenRouter fallback answer");
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.match(calls[0], /generativelanguage\.googleapis\.com/);
-    assert.match(calls[1], /openrouter\.ai\/api\/v1\/chat\/completions/);
+    assert.match(calls[1], /generativelanguage\.googleapis\.com/);
+    assert.match(calls[2], /openrouter\.ai\/api\/v1\/chat\/completions/);
   } finally {
     globalThis.fetch = originalFetch;
   }
