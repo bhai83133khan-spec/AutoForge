@@ -11,14 +11,17 @@ This Worker is a separate cloud backend. It does not replace the existing Telegr
 - Optional Tavily search key
 - Optional GitHub token (public repository read-only calls also work without it)
 
-## 1. Run checks
+## 1. Run checks and deployment preflight
 
 From this directory:
 
 ```sh
 npm run check
 npm test
+npm run preflight
 ```
+
+The preflight blocks deploy/migration commands until the real D1 ID is configured and all expected migration files exist. Wrangler's `secrets.required` declaration separately validates required Telegram secrets during deployment; preflight never reads secret values.
 
 ## 2. Create D1 database
 
@@ -76,7 +79,7 @@ Open:
 https://autoforge-agent-core.<your-workers-subdomain>.workers.dev/health
 ```
 
-Expected JSON includes service name, mode `telegram-only`, status and configuration-presence flags. It never returns secret values.
+Expected JSON includes service name, mode `telegram-only`, configuration-presence flags and readiness. `status: ready` requires a reachable D1 binding plus Telegram token, owner ID, and webhook secret. Missing config or D1 health returns `status: degraded`. It never returns secret values.
 
 ## 7. Switch Telegram webhook (only after verification)
 
@@ -122,3 +125,11 @@ npx wrangler d1 migrations apply autoforge-tasks --remote
 ## GitHub read commands
 
 The Telegram owner can use /github for repository/CI status, /github file cloud/telegram-agent/src/index.js to read a text file, /github tree cloud/telegram-agent to list paths, and /github commits to see the latest commits. These are read-only operations. File paths are validated to reject absolute paths and traversal segments. Files are capped in Telegram output.
+
+
+## Deployment readiness changes (2026-11-27)
+
+- `wrangler.toml` declares required Telegram secrets so Wrangler can reject deploys when they are missing.
+- `npm run preflight` checks for a real D1 ID and migration files; `npm run deploy` and `npm run migrate:remote` run this guard first.
+- Health endpoint now distinguishes `ready` from `degraded`; a healthy Worker process alone is not considered deployment readiness.
+- This repo automation cannot provision Cloudflare resources, enter secret values, or deploy because no Cloudflare account/API credentials are connected. The existing Telegram webhook must remain unchanged until deployment and health checks pass.
