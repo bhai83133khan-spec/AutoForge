@@ -421,14 +421,11 @@ test("Telegram /status reports live D1 query success and task counts", async () 
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
     const db = {
-      prepare: (sql) => ({
-        bind: () => ({
-          run: async () => ({ meta: { changes: 1 } }),
-          all: async () => ({ results: [{ status: "queued", count: 2 }, { status: "running", count: 1 }] })
-        })
+      prepare: () => ({
+        all: async () => ({ results: [{ status: "queued", count: 2 }, { status: "running", count: 1 }] }),
+        bind: () => ({ run: async () => ({ meta: { changes: 1 } }) })
       })
-    };
-    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
+    };    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
     const request = new Request("https://worker.test/telegram/webhook", {
       method: "POST",
       headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
@@ -454,14 +451,11 @@ test("Telegram /status reports degraded Worker when D1 task-count query fails", 
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
     const db = {
-      prepare: (sql) => ({
-        bind: () => ({
-          run: async () => ({ meta: { changes: 1 } }),
-          all: async () => { throw new Error("simulated D1 outage"); }
-        })
+      prepare: () => ({
+        all: async () => { throw new Error("simulated D1 outage"); },
+        bind: () => ({ run: async () => ({ meta: { changes: 1 } }) })
       })
-    };
-    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
+    };    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
     const request = new Request("https://worker.test/telegram/webhook", {
       method: "POST",
       headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
