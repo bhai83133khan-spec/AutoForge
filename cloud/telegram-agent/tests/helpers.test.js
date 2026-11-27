@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
