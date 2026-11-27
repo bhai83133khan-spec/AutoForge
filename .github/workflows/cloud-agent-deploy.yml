@@ -74,13 +74,13 @@ jobs:
             jq -r '.errors[]?.message // empty' <<< "$list_json" | head -n 3
             exit 1
           fi
-          # Reuse the database the owner already created (autoforge-task), or
+          # Reuse the database the owner already created (autoforge-), or
           # the legacy plural name if it exists. Prefer the singular name.
-          database=$(jq -c '[.result[] | select(.name == "autoforge-task" or .name == "autoforge-tasks")] | sort_by(if .name == "autoforge-task" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
+          database=$(jq -c '[.result[] | select(.name == "autoforge-" or .name == "autoforge-s")] | sort_by(if .name == "autoforge-" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
           database_name=$(jq -r '.name // empty' <<< "$database")
           database_id=$(jq -r '.uuid // empty' <<< "$database")
           if [ -z "$database_id" ]; then
-            database_name="autoforge-task"
+            database_name="autoforge-"
             create_json=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database" --data "{\"name\":\"$database_name\",\"primary_location_hint\":\"apac\"}")
             if ! jq -e '.success == true' >/dev/null <<< "$create_json"; then
               echo "::error::Cloudflare D1 creation failed. Check token D1 Write permission."
@@ -89,7 +89,7 @@ jobs:
             fi
             database_id=$(jq -r '.result.uuid // empty' <<< "$create_json")
           fi
-          if ! [[ "$database_id" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]] || ! [[ "$database_name" == "autoforge-task" || "$database_name" == "autoforge-tasks" ]]; then
+          if ! [[ "$database_id" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]] || ! [[ "$database_name" == "autoforge-" || "$database_name" == "autoforge-s" ]]; then
             echo "::error::Cloudflare returned an invalid D1 database name or UUID; refusing to patch config."
             exit 1
           fi
