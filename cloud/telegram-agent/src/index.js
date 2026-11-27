@@ -1,4 +1,5 @@
 import { enqueueAssistance } from "./collaboration.js";
+import { QUEUE_LOCK_LEASE_SECONDS, STALE_TASK_RECOVERY_SECONDS } from "./queue-lock.js";
 import {
   loadBacklog,
   upsertBacklogTask,
@@ -693,7 +694,7 @@ async function processTask(env, task) {
 }
 
 async function recoverStaleTasks(env) {
-  const cutoff = NOW() - 1200;
+  const cutoff = NOW() - STALE_TASK_RECOVERY_SECONDS;
   const stale = await env.DB.prepare("SELECT id,chat_id,attempt_count,max_attempts,current_step,total_steps,progress FROM tasks WHERE status IN ('planning','running') AND updated_at < ?").bind(cutoff).all();
   for (const row of stale.results || []) {
     const decision = retryDisposition(row.attempt_count, row.max_attempts);
@@ -722,7 +723,7 @@ async function processQueue(env) {
   const lockOwner = crypto.randomUUID();
   const now = NOW();
   await env.DB.prepare("INSERT OR IGNORE INTO task_locks(id,owner,expires_at) VALUES('queue','',0)").run();
-  const lock = await env.DB.prepare("UPDATE task_locks SET owner=?,expires_at=? WHERE id='queue' AND expires_at < ?").bind(lockOwner, now + 600, now).run();
+  const lock = await env.DB.prepare("UPDATE task_locks SET owner=?,expires_at=? WHERE id='queue' AND expires_at < ?").bind(lockOwner, now + QUEUE_LOCK_LEASE_SECONDS, now).run();
   if (!lock.meta || !lock.meta.changes) return;
   try {
     const task = await env.DB.prepare("SELECT * FROM tasks WHERE status='queued' AND next_run_at<=? ORDER BY next_run_at,created_at LIMIT 1").bind(now).first();
