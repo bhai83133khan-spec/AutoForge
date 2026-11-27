@@ -785,18 +785,18 @@ export default {
   },
   async scheduled(controller, env) {
     await processQueue(env);
-    // Durable five-minute checkpoint request; notification stays short and code-free.
+    // Durable hourly owner checkpoint; queue processing remains every minute.
     if (env.DB && env.OWNER_CHAT_ID) {
       const now = NOW();
       try {
         const last = await env.DB.prepare("SELECT created_at FROM assistance_requests WHERE event_type='heartbeat' ORDER BY created_at DESC LIMIT 1").first();
-        if (!last || now - Number(last.created_at || 0) >= 300) {
+        if (!last || now - Number(last.created_at || 0) >= 3600) {
           const checkpoint = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
           const summary = (checkpoint.results || []).map((r) => r.status + ":" + r.count).join(", ") || "no tasks";
           const snapshot = { repo: env.GITHUB_REPO || DEFAULT_REPO, queue: summary, timestamp: now };
-          await enqueueAssistance(env, { event: "heartbeat", repo: snapshot.repo, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, checkpoint: snapshot, notification: "5-minute checkpoint: review AutoForge progress on GitHub.", progress: 0 }, now);
+          await enqueueAssistance(env, { event: "heartbeat", repo: snapshot.repo, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, checkpoint: snapshot, notification: "Hourly checkpoint: review AutoForge progress and pending work on GitHub.", progress: 0 }, now);
           const review = await runOpenAICheckpointReview(env, snapshot);
-          const reminder = "AutoForge checkpoint reminder. Please review the latest GitHub progress. (Reminder only; no code/logs.)";
+          const reminder = "AutoForge hourly checkpoint reminder. Please review GitHub progress and finish pending work. (Reminder only; no code/logs.)";
           await safeTelegram(env, env.OWNER_CHAT_ID, review ? reminder + "\n\nAI checkpoint review:\n" + review : reminder);
         }
       } catch (error) { console.error("Checkpoint heartbeat failed:", error.message); }
