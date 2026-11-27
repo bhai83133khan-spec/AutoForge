@@ -383,7 +383,7 @@ test("Workers AI response parser supports common nested and multipart response f
   assert.equal(extractWorkersAIText({ response: "  response field  " }), "response field");
   assert.equal(extractWorkersAIText({ result: { text: "nested text" } }), "nested text");
   assert.equal(extractWorkersAIText({ choices: [{ message: { content: "choice text" } }] }), "choice text");
-  assert.equal(extractWorkersAIText({ response: [{ text: "part one" }, { content: "part two" }] }), "part one\\npart two");
+  assert.equal(extractWorkersAIText({ response: [{ text: "part one" }, { content: "part two" }] }), "part one\npart two");
   assert.equal(extractWorkersAIText({}), "");
 });
 
