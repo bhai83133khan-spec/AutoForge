@@ -1,3 +1,13 @@
+import {
+  loadBacklog,
+  upsertBacklogTask,
+  setTaskStatus,
+  completionReport,
+  formatProgress,
+  engineStateGet,
+  engineStateSet
+} from "./backlog.js";
+
 export function parseCommand(text) {
   const value = (text || "").trim();
   if (!value) return { command: "empty", args: "" };
@@ -196,6 +206,8 @@ async function handleMessage(env, chatId, text) {
   }
   if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nOpenRouter key: " + Boolean(env.OPENROUTER_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
   if (cmd === "build") return telegram(env, chatId, "AutoForge is Telegram/cloud-only. No Android app or APK build is planned. Worker deployment and task processing are the build targets.");
+  if (cmd === "backlog") return telegram(env, chatId, await backlogView(env, args));
+  if (cmd === "progress") return telegram(env, chatId, await progressView(env, args));
   if (cmd === "tasks") {
     const rows = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,next_run_at,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
     if (!rows.results.length) return telegram(env, chatId, "No tasks yet. Send /task followed by a goal, or send the goal as plain text.");
@@ -262,7 +274,29 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+}
+
+async function backlogView(env, repoArg) {
+  const repo = repoArg || env.GITHUB_REPO || "bhai83133khan-spec/AutoForge";
+  const tasks = await loadBacklog(env, repo);
+  if (!tasks.length) return "Backlog for " + repo + " is empty. No prioritized tasks recorded.";
+  const lines = tasks.slice(0, 12).map((t) => "[" + t.priority + "] " + t.status.toUpperCase() + " — " + t.title.slice(0, 140) + (t.blocked_reason ? " (blocked: " + t.blocked_reason.slice(0, 80) + ")" : ""));
+  return "Prioritized backlog — " + repo + "\n" + lines.join("\n") + (tasks.length > 12 ? "\n… and " + (tasks.length - 12) + " more" : "");
+}
+
+async function progressView(env, repoArg) {
+  const repo = repoArg || env.GITHUB_REPO || "bhai83133khan-spec/AutoForge";
+  const tasks = await loadBacklog(env, repo);
+  const project = {
+    repo,
+    tests_status: await engineStateGet(env, "project:" + repo + ":tests", "unknown"),
+    ci_status: await engineStateGet(env, "project:" + repo + ":ci", "unknown"),
+    review_status: await engineStateGet(env, "project:" + repo + ":review", "pending"),
+    delivery_status: await engineStateGet(env, "project:" + repo + ":delivery", "none"),
+    deployment_status: await engineStateGet(env, "project:" + repo + ":deployment", "not-required")
+  };
+  return formatProgress(completionReport(project, tasks));
 }
 
 async function githubApi(env, endpoint) {

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, callAI } from "../src/index.js";
+import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
@@ -325,6 +326,45 @@ test("webhook deduplicates authorized owner updates before replying", async () =
     assert.equal(duplicate.status, 200);
     assert.equal(insertCalls, 2);
     assert.equal(telegramCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("backlog and progress commands reply with honest reports", async () => {
+  const originalFetch = globalThis.fetch;
+  const replies = [];
+  try {
+    globalThis.fetch = async (_url, options) => {
+      const body = JSON.parse(options.body);
+      replies.push(body.text);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const db = {
+      prepare: (sql) => ({
+        bind: (...args) => ({
+          all: async () => {
+            if (sql.includes("FROM backlog_tasks")) {
+              return { results: [{ id: "b1", repo: "r", kind: "todo", title: "Ship feature", detail: "", priority: priorityFor({ kind: "todo" }), status: "pending", blocked_reason: "", branch: "", pr_url: "", created_at: 1, updated_at: 1, completed_at: null }] };
+            }
+            return { results: [] };
+          },
+          first: async () => null,
+          run: async () => ({ meta: { changes: 1 } })
+        })
+      })
+    };
+    const env = { DB: db, TELEGRAM_BOT_TOKEN: "t", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "s", GITHUB_REPO: "o/r" };
+    const request = (text) => new Request("https://worker.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "s" },
+      body: JSON.stringify({ update_id: Math.floor(Math.random() * 1e9), message: { from: { id: 1 }, chat: { id: 1, type: "private" }, text } })
+    });
+    await worker.fetch(request("/backlog"), env);
+    await worker.fetch(request("/progress"), env);
+    assert.equal(replies.length, 2);
+    assert.match(replies[0], /Prioritized backlog/);
+    assert.match(replies[1], /OVERALL VERIFIED 100%: NO/);
   } finally {
     globalThis.fetch = originalFetch;
   }

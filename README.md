@@ -21,6 +21,8 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - `/task <goal>` — create autonomous task
 - `/research <topic>` — research task
 - `/tasks`, `/status`, `/agent`
+- `/backlog [repo]` — prioritized backlog
+- `/progress [repo]` — verified completion report (never claims 100% from estimates)
 - `/github` — repository and latest CI status
 - `/github file PATH` — read a repository file
 - `/github tree [PREFIX]` — list repository files
