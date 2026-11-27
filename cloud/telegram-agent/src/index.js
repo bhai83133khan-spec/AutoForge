@@ -192,9 +192,9 @@ async function handleMessage(env, chatId, text) {
   if (cmd === "status") {
     const counts = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
     const lines = (counts.results || []).map((row) => row.status + ": " + row.count);
-    return telegram(env, chatId, "AutoForge Cloud status\nWorker: online\nD1: connected\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + (lines.join("\n") || "No tasks yet"));
+    return telegram(env, chatId, "AutoForge Cloud status\nWorker: online\nD1: connected\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + (lines.join("\n") || "No tasks yet"));
   }
-  if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
+  if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nOpenRouter key: " + Boolean(env.OPENROUTER_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
   if (cmd === "build") return telegram(env, chatId, "AutoForge is Telegram/cloud-only. No Android app or APK build is planned. Worker deployment and task processing are the build targets.");
   if (cmd === "tasks") {
     const rows = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,next_run_at,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
@@ -386,6 +386,38 @@ async function callGemini(env, prompt, search = false, jsonMode = false) {
   return { text, sources };
 }
 
+export function extractOpenRouterText(body) {
+  const content = body && body.choices && body.choices[0] && body.choices[0].message && body.choices[0].message.content;
+  if (Array.isArray(content)) return content.map((part) => typeof part === "string" ? part : String(part && part.text || "")).join("\n").trim();
+  return typeof content === "string" ? content.trim() : "";
+}
+
+async function callOpenRouter(env, prompt, jsonMode = false) {
+  if (!env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY secret is not configured");
+  const headers = { "content-type": "application/json", authorization: "Bearer " + env.OPENROUTER_API_KEY };
+  if (env.OPENROUTER_SITE_URL) headers["HTTP-Referer"] = env.OPENROUTER_SITE_URL;
+  if (env.OPENROUTER_APP_NAME) headers["X-Title"] = env.OPENROUTER_APP_NAME;
+  const payload = {
+    model: env.OPENROUTER_MODEL || "openrouter/free",
+    messages: [
+      { role: "system", content: "You are AutoForge, a practical task agent. Be accurate, state limitations, and never claim an external action was done unless it was actually performed." },
+      { role: "user", content: prompt }
+    ],
+    temperature: 0.3,
+    max_tokens: 4000
+  };
+  if (jsonMode) payload.response_format = { type: "json_object" };
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST", headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(50000)
+  });
+  let body;
+  try { body = await response.json(); } catch (_) { throw new Error("OpenRouter returned an invalid JSON response"); }
+  if (!response.ok) throw new Error("OpenRouter HTTP " + response.status + ": " + String(body && body.error && body.error.message || "API error").slice(0, 300));
+  const text = extractOpenRouterText(body);
+  if (!text) throw new Error("OpenRouter returned an empty response");
+  return { text, sources: [] };
+}
+
 async function callCloudflareAI(env, prompt) {
   if (!env.AI) throw new Error("No AI provider configured. Set GEMINI_API_KEY or bind Cloudflare Workers AI.");
   const model = env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash";
@@ -396,14 +428,27 @@ async function callCloudflareAI(env, prompt) {
 }
 
 async function callAI(env, prompt, search = false, jsonMode = false) {
+  const failures = [];
   if (env.GEMINI_API_KEY) {
     try { return await callGemini(env, prompt, search, jsonMode); }
     catch (error) {
-      console.error("Gemini failed; trying Workers AI:", error.message);
-      if (!env.AI) throw error;
+      failures.push("Gemini: " + String(error.message || error).slice(0, 250));
+      console.error("Gemini failed; trying next configured provider.");
     }
   }
-  return callCloudflareAI(env, prompt);
+  if (env.OPENROUTER_API_KEY) {
+    try { return await callOpenRouter(env, prompt, jsonMode); }
+    catch (error) {
+      failures.push("OpenRouter: " + String(error.message || error).slice(0, 250));
+      console.error("OpenRouter failed; trying Workers AI if configured.");
+    }
+  }
+  if (env.AI) {
+    try { return await callCloudflareAI(env, prompt); }
+    catch (error) { failures.push("Workers AI: " + String(error.message || error).slice(0, 250)); }
+  }
+  if (!failures.length) throw new Error("No AI provider configured. Set GEMINI_API_KEY or OPENROUTER_API_KEY, or bind Cloudflare Workers AI.");
+  throw new Error("All configured AI providers failed: " + failures.join(" | ").slice(0, 900));
 }
 
 async function tavilySearch(env, query) {
@@ -632,7 +677,7 @@ export default {
         webhookSecret: Boolean(env.TELEGRAM_WEBHOOK_SECRET)
       };
       const ready = d1 === "ok" && Object.values(required).every(Boolean);
-      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: ready ? "ready" : "degraded", readiness: ready, required: required, d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
+      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: ready ? "ready" : "degraded", readiness: ready, required: required, d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), openRouter: Boolean(env.OPENROUTER_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
     return new Response("Not found", { status: 404 });
