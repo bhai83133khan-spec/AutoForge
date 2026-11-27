@@ -244,7 +244,8 @@ async function processTask(env, task) {
     plan.unshift({ title: "Research current sources", role: "researcher", description: "Find current credible sources about: " + task.title });
   }
   plan = plan.slice(0, MAX_STEPS);
-  if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }\n  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
+  if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }
+  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
   await logTask(env, id, "info", "Plan created with " + plan.length + " steps.");
   const outputs = [];
   let allSources = [];
@@ -345,7 +346,12 @@ async function webhook(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {\n      let d1 = "missing";\n      try { if (env.DB) { await env.DB.prepare("SELECT 1 AS ok").first(); d1 = "ok"; } } catch (_) { d1 = "error"; }\n      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: "online", d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });\n    }\n    if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
+      let d1 = "missing";
+      try { if (env.DB) { await env.DB.prepare("SELECT 1 AS ok").first(); d1 = "ok"; } } catch (_) { d1 = "error"; }
+      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: "online", d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
+    }
+    if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
     return new Response("Not found", { status: 404 });
   },
   async scheduled(controller, env) {
