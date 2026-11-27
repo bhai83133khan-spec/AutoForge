@@ -79,6 +79,15 @@ export function retryDisposition(attemptCount, maxAttempts = 3) {
   return { retry: attempts < limit, delaySeconds: retryDelaySeconds(attempts) };
 }
 
+export function parseGitHubIssueInput(raw) {
+  const input = String(raw || "").trim();
+  const separator = input.indexOf("|");
+  const title = (separator < 0 ? input : input.slice(0, separator).trim()).slice(0, 256);
+  const body = separator < 0 ? "" : input.slice(separator + 1).trim();
+  if (!title) return { error: "Issue title is required. Usage: /github issue title | optional details" };
+  if (body.length > 10000) return { error: "Issue details are too long (maximum 10,000 characters)." };
+  return { title, body };
+}
 export function normalizeGitHubPath(path) {
   const clean = String(path || "").trim();
   if (!clean || clean.startsWith("/") || clean.includes(String.fromCharCode(92)) || clean.split("/").some((segment) => !segment || segment === "." || segment === "..") || clean.split("").some((ch) => ch.charCodeAt(0) < 32)) return null;
@@ -219,7 +228,8 @@ async function handleMessage(env, chatId, text) {
     if (sub === "file") return telegram(env, chatId, await githubReadFile(env, parts.join(" ")));
     if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
-    if (sub === "help") return telegram(env, chatId, "/github — repo status (also /github file PATH, /github tree [PREFIX], /github commits) and latest CI\n/github file PATH — read a repository file\n/github tree [PREFIX] — list repository files\n/github commits — latest 5 commits");
+    if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
+    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
     return telegram(env, chatId, await githubStatus(env));
   }
   if (cmd === "cancel") {
@@ -299,6 +309,26 @@ async function githubTree(env, prefix = "") {
   }
 }
 
+async function githubCreateIssue(env, rawInput) {
+  if (!env.GITHUB_TOKEN) return "GitHub issue creation requires the GITHUB_TOKEN secret with Issues write permission.";
+  const parsed = parseGitHubIssueInput(rawInput);
+  if (parsed.error) return parsed.error;
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return "Configured GitHub repository name is invalid.";
+  try {
+    const response = await fetch("https://api.github.com/repos/" + repo + "/issues", {
+      method: "POST",
+      headers: { accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "AutoForge-Agent", authorization: "Bearer " + env.GITHUB_TOKEN, "x-github-api-version": "2022-11-28" },
+      body: JSON.stringify({ title: parsed.title, body: parsed.body }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const data = await response.json();
+    if (!response.ok) return "GitHub issue creation failed: HTTP " + response.status + "\n" + String(data.message || "API error").slice(0, 400);
+    return "Issue created successfully: #" + data.number + "\n" + String(data.title || parsed.title) + "\n" + data.html_url;
+  } catch (error) {
+    return "GitHub issue creation error: " + String(error.message || error).slice(0, 400);
+  }
+}
 async function githubRecentCommits(env) {
   try {
     const response = await githubApi(env, "/commits?per_page=5");
