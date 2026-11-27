@@ -1,12 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
   assert.equal(isTaskCancelled("running"), false);
   assert.equal(isTaskCancelled("completed"), false);
+});
+
+test("agent step prompts disclose execution limits and prohibit fabricated repository actions", () => {
+  const prompt = buildAgentStepPrompt({ role: "developer", title: "Implement change", description: "Fix a bug" }, "Task", [{ title: "Research", output: "Findings" }], "Web excerpts");
+  assert.match(prompt, /no repository write, shell, test-runner, commit, or pull-request tools available/i);
+  assert.match(prompt, /Do not claim you modified files, ran tests, created commits, pushed branches, opened PRs, or deployed anything/i);
+  assert.match(prompt, /clearly label it as unexecuted/i);
+  assert.match(prompt, /Findings/);
 });
 
 test("parseCommand recognizes bot commands with args", () => {
