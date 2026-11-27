@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -429,4 +429,20 @@ test("Gemini model fallback retries a secondary model before failing over provid
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("GitHub edit parser accepts complete file content and limits targets to source and tests", () => {
+  const parsed = parseGitHubEditInput("cloud/telegram-agent/src/example.js | const ok = true;\\n");
+  assert.deepEqual(parsed, { path: "cloud/telegram-agent/src/example.js", content: "const ok = true;\\n" });
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/example.js"), true);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/example.test.js"), true);
+  assert.equal(isAllowedGitHubEditPath(".github/workflows/ci.yml"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/wrangler.toml"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/../secret.js"), false);
+});
+test("GitHub edit parser rejects empty, invalid, and oversized edits", () => {
+  assert.match(parseGitHubEditInput("no separator").error, /Usage/);
+  assert.match(parseGitHubEditInput("README.md | content").error, /restricted/);
+  assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | ").error, /required/);
+  assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | " + "x".repeat(12001)).error, /12,000/);
 });
