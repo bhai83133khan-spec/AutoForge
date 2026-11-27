@@ -28,5 +28,26 @@ jobs:
         run: npm run check
       - name: Validate deployment workflow YAML
         run: npx --yes prettier@3 --parser yaml ../../.github/workflows/cloud-agent-deploy.yml >/dev/null
+      - name: Wrangler bundle dry-run with placeholder D1 ID
+        run: |
+          set -euo pipefail
+          cp wrangler.toml /tmp/wrangler-ci-original.toml
+          trap 'cp /tmp/wrangler-ci-original.toml wrangler.toml' EXIT
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path("wrangler.toml")
+          config = p.read_text()
+          config, n = re.subn(r'(?m)^database_id\s*=\s*"[^"]+"      - name: Unit tests
+        run: npm test
+, 'database_id = "00000000-0000-0000-0000-000000000000"', config, count=1)
+          if n != 1:
+              raise SystemExit("D1 database_id binding not found")
+          config, n = re.subn(r'(?ms)^\[secrets\]\nrequired\s*=\s*\[[^\]]*\]\n?', '', config, count=1)
+          if n != 1:
+              raise SystemExit("Required-secret block not found")
+          p.write_text(config)
+          PY
+          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/autoforge-worker-dry-run --config wrangler.toml
       - name: Unit tests
         run: npm test
