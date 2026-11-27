@@ -271,3 +271,61 @@ test("OpenRouter JSON mode sends response_format", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("webhook ignores unauthorized updates before writing dedupe records", async () => {
+  const originalFetch = globalThis.fetch;
+  let inserts = 0;
+  let telegramCalls = 0;
+  try {
+    globalThis.fetch = async () => { telegramCalls++; return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+    const db = { prepare: (sql) => ({ bind: (...args) => ({ run: async () => {
+      if (sql.startsWith("INSERT OR IGNORE INTO telegram_updates")) inserts++;
+      return { meta: { changes: 1 } };
+    } }) }) };
+    const request = new Request("https://worker.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "secret" },
+      body: JSON.stringify({ update_id: 1, message: { from: { id: 999 }, chat: { id: 999, type: "private" }, text: "/start" } })
+    });
+    const response = await worker.fetch(request, { DB: db, TELEGRAM_BOT_TOKEN: "token", OWNER_CHAT_ID: "123", TELEGRAM_WEBHOOK_SECRET: "secret" });
+    assert.equal(response.status, 200);
+    assert.equal(inserts, 0);
+    assert.equal(telegramCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("webhook deduplicates authorized owner updates before replying", async () => {
+  const originalFetch = globalThis.fetch;
+  const seen = new Set();
+  let telegramCalls = 0;
+  let insertCalls = 0;
+  try {
+    globalThis.fetch = async () => { telegramCalls++; return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+    const db = { prepare: (sql) => ({ bind: (...args) => ({ run: async () => {
+      if (sql.startsWith("INSERT OR IGNORE INTO telegram_updates")) {
+        insertCalls++;
+        const id = args[0];
+        if (seen.has(id)) return { meta: { changes: 0 } };
+        seen.add(id);
+      }
+      return { meta: { changes: 1 } };
+    } }) }) };
+    const env = { DB: db, TELEGRAM_BOT_TOKEN: "token", OWNER_CHAT_ID: "123", TELEGRAM_WEBHOOK_SECRET: "secret" };
+    const update = { update_id: 7, message: { from: { id: 123 }, chat: { id: 123, type: "private" }, text: "/start" } };
+    const makeRequest = () => new Request("https://worker.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "secret" },
+      body: JSON.stringify(update)
+    });
+    const first = await worker.fetch(makeRequest(), env);
+    const duplicate = await worker.fetch(makeRequest(), env);
+    assert.equal(first.status, 200);
+    assert.equal(duplicate.status, 200);
+    assert.equal(insertCalls, 2);
+    assert.equal(telegramCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
