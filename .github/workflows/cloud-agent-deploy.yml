@@ -74,8 +74,7 @@ jobs:
             jq -r '.errors[]?.message // empty' <<< "$list_json" | head -n 3
             exit 1
           fi
-          # Reuse the database the owner already created (autoforge-), or
-          # the legacy plural name if it exists. Prefer the singular name.
+          # Reuse only the exact database name the owner specified: autoforge-.
           database=$(jq -c '[.result[] | select(.name == "autoforge-")] | sort_by(if .name == "autoforge-" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
           database_name=$(jq -r '.name // empty' <<< "$database")
           database_id=$(jq -r '.uuid // empty' <<< "$database")
@@ -89,7 +88,7 @@ jobs:
             fi
             database_id=$(jq -r '.result.uuid // empty' <<< "$create_json")
           fi
-          if ! [[ "$database_id" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]] || ! [[ "$database_name" == "autoforge-" || "$database_name" == "autoforge-s" ]]; then
+          if ! [[ "$database_id" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]] || ! [[ "$database_name" == "autoforge-" ]]; then
             echo "::error::Cloudflare returned an invalid D1 database name or UUID; refusing to patch config."
             exit 1
           fi
