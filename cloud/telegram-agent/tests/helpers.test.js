@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView } from "../src/index.js";
+import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView, formatWorkflowRun } from "../src/index.js";
 
 test("parseCommand recognizes bot commands with args", () => {
   assert.deepEqual(parseCommand("/research solar panel basics"), { command: "research", args: "solar panel basics" });
@@ -73,4 +73,11 @@ test("formatTaskView shows waiting guidance for tasks without result", () => {
   });
   assert.match(formatted, /RUNNING \(35%\)/);
   assert.match(formatted, /No final result saved yet/);
+});
+
+
+test("formatWorkflowRun reports running and completed workflow links", () => {
+  assert.match(formatWorkflowRun({ name: "CI", status: "in_progress", html_url: "https://github.com/example/repo/actions/runs/1" }), /RUNNING/);
+  assert.match(formatWorkflowRun({ name: "CI", status: "completed", conclusion: "success", html_url: "https://github.com/example/repo/actions/runs/2" }), /SUCCESS/);
+  assert.match(formatWorkflowRun(null), /no workflow run found/);
 });
