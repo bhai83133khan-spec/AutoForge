@@ -36,7 +36,8 @@ export function normalizeSources(items) {
 
 export function formatWorkflowRun(run) {
   if (!run || !run.html_url) return "GitHub Actions: no workflow run found";
-  const state = run.status === "completed" ? String(run.conclusion || "completed").toUpperCase() : String(run.status || "unknown").toUpperCase();
+  const statusLabels = { queued: "QUEUED", in_progress: "RUNNING", waiting: "WAITING", requested: "REQUESTED" };
+  const state = run.status === "completed" ? String(run.conclusion || "completed").toUpperCase() : (statusLabels[run.status] || String(run.status || "unknown").toUpperCase());
   return "Latest CI: " + (run.name || run.workflow_name || "Workflow") + " — " + state + "\n" + run.html_url;
 }
 
