@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree } from "../src/index.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
@@ -186,4 +186,27 @@ test("formatTaskView shows saved checkpoint output and pending step for interrup
   assert.match(formatted, /Saved checkpoint outputs/);
   assert.match(formatted, /Two sources saved/);
   assert.match(formatted, /Last started step: 2\/2/);
+});
+
+test("health endpoint reports degraded when required secrets or D1 are missing", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health"), {
+    DB: { prepare: () => ({ first: async () => ({ ok: 1 }) }) }
+  });
+  const data = await response.json();
+  assert.equal(data.status, "degraded");
+  assert.equal(data.readiness, false);
+  assert.equal(data.d1, "ok");
+  assert.equal(data.required.telegramToken, false);
+});
+
+test("health endpoint reports ready only when D1 and required Telegram secrets are present", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health"), {
+    DB: { prepare: () => ({ first: async () => ({ ok: 1 }) }) },
+    TELEGRAM_BOT_TOKEN: "test-token",
+    OWNER_CHAT_ID: "123",
+    TELEGRAM_WEBHOOK_SECRET: "test-secret"
+  });
+  const data = await response.json();
+  assert.equal(data.status, "ready");
+  assert.equal(data.readiness, true);
 });
