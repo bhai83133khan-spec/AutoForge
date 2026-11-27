@@ -1,0 +1,111 @@
+# Deploy AutoForge Agent Core
+
+This Worker is a separate cloud backend. It does not replace the existing Telegram echo webhook until the owner explicitly switches Telegram's webhook after verifying the deployment.
+
+## Prerequisites
+
+- Cloudflare account and Wrangler login
+- Telegram bot token and numeric owner Telegram user ID
+- D1 database
+- Gemini API key (recommended for grounded web research)
+- Optional Tavily search key
+- Optional GitHub token (public repository read-only calls also work without it)
+
+## 1. Run checks
+
+From this directory:
+
+```sh
+npm run check
+npm test
+```
+
+## 2. Create D1 database
+
+```sh
+npx wrangler login
+npx wrangler d1 create autoforge-tasks
+```
+
+Copy the returned database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`. Do not commit account tokens.
+
+## 3. Apply schema
+
+```sh
+npx wrangler d1 migrations apply autoforge-tasks --remote
+```
+
+## 4. Set secrets
+
+Run these one at a time; Wrangler prompts for each secret value:
+
+```sh
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put OWNER_CHAT_ID
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+npx wrangler secret put GEMINI_API_KEY
+```
+
+Optional search and GitHub integration:
+
+```sh
+npx wrangler secret put TAVILY_API_KEY
+npx wrangler secret put GITHUB_TOKEN
+```
+
+- Gemini provides Google Search grounding on research steps.
+- Workers AI binding is configured as `AI` and serves as a fallback model.
+- Tavily is used for explicit web-search excerpts when configured.
+- GitHub integration is currently read-only status lookup.
+
+Never put secret values in this repository, Telegram logs, or chat screenshots.
+
+## 5. Deploy separate Worker
+
+```sh
+npx wrangler deploy
+```
+
+The Worker name in Wrangler config is `autoforge-agent-core`. Keep the existing echo Worker untouched until the new backend's health check and webhook tests are verified.
+
+## 6. Health check
+
+Open:
+
+```
+https://autoforge-agent-core.<your-workers-subdomain>.workers.dev/health
+```
+
+Expected JSON includes service name, mode `telegram-only`, status and configuration-presence flags. It never returns secret values.
+
+## 7. Switch Telegram webhook (only after verification)
+
+Set environment variables in your shell without committing them:
+
+```sh
+export TELEGRAM_BOT_TOKEN='your-token'
+export TELEGRAM_WEBHOOK_SECRET='your-secret'
+export WORKER_HOST='autoforge-agent-core.your-subdomain.workers.dev'
+curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+  -d "url=https://${WORKER_HOST}/telegram/webhook" \
+  -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}"
+```
+
+**Switching webhook replaces the bot's current webhook.** Save the existing webhook URL first so you can restore it if necessary.
+
+## 8. Smoke test
+
+- Send `/start`
+- Send `/status`
+- Send `/task Write a short plan for improving AutoForge`
+- Send `/tasks` and `/logs`
+- Try `/research Cloudflare Workers D1 task queue` after Gemini or Tavily is configured
+- Try `/github`
+
+## Known limitations in this initial implementation
+
+- Task steps are sequential; no independent parallel agents.
+- AI can research and produce analysis/code suggestions but does not yet execute arbitrary GitHub writes or external side effects.
+- Live research requires Gemini Google Search grounding or Tavily configuration; Cloudflare AI alone is not live web search.
+- The Worker processes one queued task per cron tick, with a D1 lock and stale-task recovery.
+- Deployment and Telegram webhook switch have not been performed by this repository automation.
