@@ -12,7 +12,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - **Cloudflare Workers AI:** optional/fallback model via the AI binding.
 - **Gemini API:** optional planner/reasoner; Google Search grounding for research when configured.
 - **Tavily:** optional live web-search fallback when configured.
-- **GitHub API:** public repository read/status and latest Actions workflow lookup; write actions are not yet exposed to the task runner.
+- **GitHub API:** repository read/status and latest Actions lookup; `/github issue` creates an issue only when the owner explicitly invokes it and a token with Issues write permission is configured.
 
 ## Commands
 
@@ -20,7 +20,12 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - `/task <goal>` — create autonomous task
 - `/research <topic>` — research task
 - `/tasks`, `/status`, `/agent`
-- `/github` (repository and latest CI workflow status), `/github file PATH` (read a repository file), `/github tree [PREFIX]` (list files), `/github commits; `/github issue TITLE | DETAILS` to create an issue with explicit command` (recent commits), `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
+- `/github` — repository and latest CI status
+- `/github file PATH` — read a repository file
+- `/github tree [PREFIX]` — list repository files
+- `/github commits` — latest commits
+- `/github issue TITLE | DETAILS` — create an issue (explicit command; requires `GITHUB_TOKEN` with Issues write permission)
+- `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
 - `/retry TASK-ID`, `/cancel TASK-ID`
 - `/settings`, `/build`
 
