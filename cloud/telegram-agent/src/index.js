@@ -797,7 +797,7 @@ export default {
           await enqueueAssistance(env, { event: "heartbeat", repo: snapshot.repo, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, checkpoint: snapshot, notification: "5-minute checkpoint: review AutoForge progress on GitHub.", progress: 0 }, now);
           const review = await runOpenAICheckpointReview(env, snapshot);
           const reminder = "AutoForge checkpoint reminder. Please review the latest GitHub progress. (Reminder only; no code/logs.)";
-          await safeTelegram(env, env.OWNER_CHAT_ID, review ? reminder + "\\n\\nAI checkpoint review:\\n" + review : reminder);
+          await safeTelegram(env, env.OWNER_CHAT_ID, review ? reminder + "\n\nAI checkpoint review:\n" + review : reminder);
         }
       } catch (error) { console.error("Checkpoint heartbeat failed:", error.message); }
     }
