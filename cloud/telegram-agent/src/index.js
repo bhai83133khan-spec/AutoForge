@@ -49,7 +49,8 @@ export function formatTaskView(task) {
   const lines = [
     "AutoForge Task " + task.id,
     "Status: " + String(task.status || "unknown").toUpperCase() + " (" + (task.progress || 0) + "%)",
-    "Steps: " + (task.current_step || 0) + "/" + (task.total_steps || 0),
+    "Steps completed: " + (task.current_step || 0) + "/" + (task.total_steps || 0),
+    ...(task.attempt_count != null ? ["Attempts: " + task.attempt_count + "/" + (task.max_attempts || 3)] : []),
     "Title: " + (task.title || "")
   ];
   if (plan.length) lines.push("\nPlan:\n" + plan.map((s, i) => (i + 1) + ". [" + (s.role || "agent") + "] " + s.title + (s.description ? "\n   " + s.description : "")).join("\n"));
@@ -58,6 +59,17 @@ export function formatTaskView(task) {
   if (sources.length) lines.push("\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n"));
   if (!task.result && task.status !== "completed") lines.push("\nNo final result saved yet. Use /logs " + task.id + " to see recent activity.");
   return lines.join("\n");
+}
+
+export function retryDelaySeconds(attemptCount) {
+  const attempt = Math.max(1, Number(attemptCount) || 1);
+  return Math.min(300, 30 * (2 ** (attempt - 1)));
+}
+
+export function retryDisposition(attemptCount, maxAttempts = 3) {
+  const attempts = Math.max(0, Number(attemptCount) || 0);
+  const limit = Math.max(1, Number(maxAttempts) || 3);
+  return { retry: attempts < limit, delaySeconds: retryDelaySeconds(attempts) };
 }
 
 export function parsePlan(raw, fallbackTitle) {
@@ -128,9 +140,9 @@ async function handleMessage(env, chatId, text) {
   if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
   if (cmd === "build") return telegram(env, chatId, "AutoForge is Telegram/cloud-only. No Android app or APK build is planned. Worker deployment and task processing are the build targets.");
   if (cmd === "tasks") {
-    const rows = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
+    const rows = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,next_run_at,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
     if (!rows.results.length) return telegram(env, chatId, "No tasks yet. Send /task followed by a goal, or send the goal as plain text.");
-    return telegram(env, chatId, rows.results.map((r) => r.id + " [" + r.status.toUpperCase() + " " + r.progress + "%; steps " + r.current_step + "/" + r.total_steps + "]\n" + r.title.slice(0, 180)).join("\n\n"));
+    return telegram(env, chatId, rows.results.map((r) => r.id + " [" + r.status.toUpperCase() + " " + r.progress + "%; steps " + r.current_step + "/" + r.total_steps + "; attempt " + r.attempt_count + "/" + r.max_attempts + (r.next_run_at > NOW() ? "; retry in " + Math.max(1, r.next_run_at - NOW()) + "s" : "") + "]\n" + r.title.slice(0, 180)).join("\n\n"));
   }
   if (cmd === "logs") {
     let taskId = args.toUpperCase();
@@ -149,7 +161,7 @@ async function handleMessage(env, chatId, text) {
       if (!latest) return telegram(env, chatId, "No tasks found. Send a task first.");
       taskId = latest.id;
     }
-    const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,plan_json,result,sources_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
+    const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,attempt_count,max_attempts,plan_json,result,sources_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
     if (!task) return telegram(env, chatId, "Task not found: " + taskId);
     return telegram(env, chatId, formatTaskView(task));
   }
@@ -165,7 +177,7 @@ async function handleMessage(env, chatId, text) {
   }
   if (cmd === "retry") {
     if (!args) return telegram(env, chatId, "Use /retry TASK-ID");
-    const result = await env.DB.prepare("UPDATE tasks SET status='queued',progress=0,current_step=0,total_steps=0,result='',error='',updated_at=?,completed_at=NULL WHERE id=? AND chat_id=? AND status='failed'").bind(NOW(), args.toUpperCase(), String(chatId)).run();
+    const result = await env.DB.prepare("UPDATE tasks SET status='queued',progress=0,current_step=0,total_steps=0,result='',error='',attempt_count=0,next_run_at=0,updated_at=?,completed_at=NULL WHERE id=? AND chat_id=? AND status='failed'").bind(NOW(), args.toUpperCase(), String(chatId)).run();
     if (result.meta && result.meta.changes) {
       await logTask(env, args.toUpperCase(), "info", "Task requeued by owner.");
       return telegram(env, chatId, "Task requeued: " + args.toUpperCase());
@@ -290,7 +302,7 @@ async function processTask(env, task) {
   }
   plan = plan.slice(0, MAX_STEPS);
   if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }
-  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
+  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,current_step=0,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
   await logTask(env, id, "info", "Plan created with " + plan.length + " steps.");
   const outputs = [];
   let allSources = [];
@@ -301,7 +313,7 @@ async function processTask(env, task) {
     }
     const step = plan[i];
     const progress = Math.min(85, 10 + Math.round((i / plan.length) * 75));
-    await updateTask(env, id, { status: "running", progress, currentStep: i + 1, totalSteps: plan.length });
+    await updateTask(env, id, { status: "running", progress, currentStep: i, totalSteps: plan.length });
     await logTask(env, id, "info", "Step " + (i + 1) + "/" + plan.length + " — " + step.role + ": " + step.title);
     await safeTelegram(env, chatId, "Task " + id + " — Step " + (i + 1) + "/" + plan.length + ": " + step.title);
     let webContext = "";
@@ -314,8 +326,9 @@ async function processTask(env, task) {
     const result = await callAI(env, stepPrompt, step.role === "researcher" && Boolean(env.GEMINI_API_KEY), false);
     outputs.push({ title: step.title, output: result.text });
     allSources = allSources.concat(result.sources);
-    await logTask(env, id, "info", "Step " + (i + 1) + " completed.");
-    await env.DB.prepare("UPDATE tasks SET updated_at=? WHERE id=?").bind(NOW(), id).run();
+    const completedProgress = Math.min(85, 10 + Math.round(((i + 1) / plan.length) * 75));
+    await updateTask(env, id, { status: "running", progress: completedProgress, currentStep: i + 1, totalSteps: plan.length });
+    await logTask(env, id, "info", "Step " + (i + 1) + " completed; progress " + completedProgress + "%.");
   }
   if (await taskStatus(env, id) === "cancelled") {
     await safeTelegram(env, chatId, "Task " + id + " was cancelled.");
@@ -337,11 +350,25 @@ async function processTask(env, task) {
 
 async function recoverStaleTasks(env) {
   const cutoff = NOW() - 1200;
-  const stale = await env.DB.prepare("SELECT id,chat_id FROM tasks WHERE status IN ('planning','running') AND updated_at < ?").bind(cutoff).all();
+  const stale = await env.DB.prepare("SELECT id,chat_id,attempt_count,max_attempts FROM tasks WHERE status IN ('planning','running') AND updated_at < ?").bind(cutoff).all();
   for (const row of stale.results || []) {
-    await env.DB.prepare("UPDATE tasks SET status='failed',error='Worker task timed out/stale; use /retry',updated_at=? WHERE id=? AND status IN ('planning','running')").bind(NOW(), row.id).run();
-    await logTask(env, row.id, "error", "Marked failed because no progress update for 20 minutes.");
-    await safeTelegram(env, row.chat_id, "Task " + row.id + " failed: it became stale. Use /retry " + row.id);
+    const decision = retryDisposition(row.attempt_count, row.max_attempts);
+    if (decision.retry) {
+      const retryAt = NOW() + decision.delaySeconds;
+      const note = "Stale task recovered automatically; will restart from the beginning after " + decision.delaySeconds + " seconds.";
+      const result = await env.DB.prepare("UPDATE tasks SET status='queued',progress=0,current_step=0,total_steps=0,error=?,next_run_at=?,updated_at=? WHERE id=? AND status IN ('planning','running')").bind(note, retryAt, NOW(), row.id).run();
+      if (result.meta && result.meta.changes) {
+        await logTask(env, row.id, "warn", note);
+        await safeTelegram(env, row.chat_id, "Task " + row.id + " stalled; automatically queued for attempt " + (row.attempt_count + 1) + "/" + row.max_attempts + " in " + decision.delaySeconds + "s. Use /cancel " + row.id + " to stop it.");
+      }
+    } else {
+      const note = "Task became stale after exhausting automatic attempts; use /retry manually.";
+      const result = await env.DB.prepare("UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=? AND status IN ('planning','running')").bind(note, NOW(), row.id).run();
+      if (result.meta && result.meta.changes) {
+        await logTask(env, row.id, "error", note);
+        await safeTelegram(env, row.chat_id, "Task " + row.id + " failed after " + row.attempt_count + " attempts. Use /retry " + row.id + " to start again.");
+      }
+    }
   }
 }
 
@@ -354,15 +381,26 @@ async function processQueue(env) {
   const lock = await env.DB.prepare("UPDATE task_locks SET owner=?,expires_at=? WHERE id='queue' AND expires_at < ?").bind(lockOwner, now + 600, now).run();
   if (!lock.meta || !lock.meta.changes) return;
   try {
-    const task = await env.DB.prepare("SELECT * FROM tasks WHERE status='queued' ORDER BY created_at LIMIT 1").first();
+    const task = await env.DB.prepare("SELECT * FROM tasks WHERE status='queued' AND next_run_at<=? ORDER BY next_run_at,created_at LIMIT 1").bind(now).first();
     if (!task) return;
-    const claim = await env.DB.prepare("UPDATE tasks SET status='planning',progress=5,updated_at=? WHERE id=? AND status='queued'").bind(NOW(), task.id).run();
+    const claim = await env.DB.prepare("UPDATE tasks SET status='planning',progress=5,attempt_count=attempt_count+1,next_run_at=0,updated_at=? WHERE id=? AND status='queued' AND next_run_at<=?").bind(NOW(), task.id, NOW()).run();
     if (!claim.meta || !claim.meta.changes) return;
     try { await processTask(env, task); }
     catch (error) {
-      await env.DB.prepare("UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=? AND status IN ('planning','running')").bind(String(error.message || error).slice(0, 1500), NOW(), task.id).run();
-      await logTask(env, task.id, "error", "Task failed: " + String(error.message || error).slice(0, 1000));
-      await safeTelegram(env, task.chat_id, "Task " + task.id + " FAILED\n" + String(error.message || error).slice(0, 1000) + "\nUse /retry " + task.id + " to retry.");
+      const message = String(error.message || error).slice(0, 1200);
+      const attempt = (await env.DB.prepare("SELECT attempt_count,max_attempts FROM tasks WHERE id=?").bind(task.id).first()) || { attempt_count: 0, max_attempts: 3 };
+      const decision = retryDisposition(attempt.attempt_count, attempt.max_attempts);
+      if (decision.retry) {
+        const retryAt = NOW() + decision.delaySeconds;
+        const note = "Attempt " + attempt.attempt_count + "/" + attempt.max_attempts + " failed: " + message;
+        await env.DB.prepare("UPDATE tasks SET status='queued',progress=0,current_step=0,total_steps=0,error=?,next_run_at=?,updated_at=? WHERE id=? AND status IN ('planning','running')").bind(note, retryAt, NOW(), task.id).run();
+        await logTask(env, task.id, "warn", note + ". Automatic retry scheduled in " + decision.delaySeconds + " seconds.");
+        await safeTelegram(env, task.chat_id, "Task " + task.id + " attempt " + attempt.attempt_count + "/" + attempt.max_attempts + " failed. Auto-retry in " + decision.delaySeconds + "s.\n" + message + "\nUse /cancel " + task.id + " to stop retries.");
+      } else {
+        await env.DB.prepare("UPDATE tasks SET status='failed',error=?,updated_at=? WHERE id=? AND status IN ('planning','running')").bind(message, NOW(), task.id).run();
+        await logTask(env, task.id, "error", "Task failed after " + (attempt && attempt.attempt_count || 0) + " attempts: " + message);
+        await safeTelegram(env, task.chat_id, "Task " + task.id + " FAILED after automatic attempts.\n" + message + "\nUse /retry " + task.id + " to start over.");
+      }
     }
   } finally {
     await env.DB.prepare("UPDATE task_locks SET owner='',expires_at=0 WHERE id='queue' AND owner=?").bind(lockOwner).run();
