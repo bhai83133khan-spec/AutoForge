@@ -1,0 +1,12 @@
+{
+  "name": "autoforge-telegram-agent-core",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/index.js",
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "migrate:remote": "npx wrangler d1 migrations apply autoforge-tasks --remote"
+  }
+}
