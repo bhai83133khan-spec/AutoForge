@@ -228,9 +228,18 @@ async function handleMessage(env, chatId, text) {
   if (cmd === "help") return telegram(env, chatId, helpText());
   if (cmd === "agent") return telegram(env, chatId, "Agents available:\n• Manager — task coordination\n• Planner — task breakdown\n• Researcher — web/source research\n• Developer — technical analysis and code suggestions\n• Tester — verification checklist\n• Reporter — results and status\n\nAgent steps are sequential in the current cloud runner, not separate always-on bots.");
   if (cmd === "status") {
-    const counts = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
-    const lines = (counts.results || []).map((row) => row.status + ": " + row.count);
-    return telegram(env, chatId, "AutoForge Cloud status\nWorker: online\nD1: connected\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + (lines.join("\n") || "No tasks yet"));
+    let lines = [];
+    let d1 = "connected";
+    try {
+      const counts = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
+      lines = (counts.results || []).map((row) => row.status + ": " + row.count);
+    } catch (error) {
+      d1 = "error";
+      console.error("Status task-count query failed:", String(error?.message || error).slice(0, 300));
+    }
+    const workerStatus = d1 === "connected" ? "online" : "degraded";
+    const tasksStatus = d1 === "connected" ? (lines.join("\n") || "No tasks yet") : "Unavailable (D1 query failed)";
+    return telegram(env, chatId, "AutoForge Cloud status\nWorker: " + workerStatus + "\nD1: " + d1 + "\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + tasksStatus);
   }
   if (cmd === "collaboration" || cmd === "assistance") {
     try {
