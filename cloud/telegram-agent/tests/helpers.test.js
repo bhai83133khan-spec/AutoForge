@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getAIBridgeStatus } from "../src/index.js";\nimport { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { getAIBridgeStatus, default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
