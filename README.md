@@ -13,6 +13,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - **Gemini API:** optional planner/reasoner; Google Search grounding for research when configured.
 - **Tavily:** optional live web-search fallback when configured.
 - **GitHub API:** repository read/status and latest Actions lookup; `/github issue` creates an issue only when the owner explicitly invokes it and a token with Issues write permission is configured.
+- **Completion engine:** `src/backlog.js` + migration `0004_completion_engine.sql` add a prioritized backlog, per-project verification gates and an honest completion report that never claims 100% from estimates.
 
 ## Commands
 
