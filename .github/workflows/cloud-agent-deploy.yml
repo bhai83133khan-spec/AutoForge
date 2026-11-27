@@ -76,7 +76,7 @@ jobs:
           fi
           # Reuse the database the owner already created (autoforge-), or
           # the legacy plural name if it exists. Prefer the singular name.
-          database=$(jq -c '[.result[] | select(.name == "autoforge-" or .name == "autoforge-s")] | sort_by(if .name == "autoforge-" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
+          database=$(jq -c '[.result[] | select(.name == "autoforge-")] | sort_by(if .name == "autoforge-" then 0 else 1 end) | .[0] // empty' <<< "$list_json")
           database_name=$(jq -r '.name // empty' <<< "$database")
           database_id=$(jq -r '.uuid // empty' <<< "$database")
           if [ -z "$database_id" ]; then
