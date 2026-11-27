@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, callAI } from "../src/index.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
@@ -219,4 +219,55 @@ test("OpenRouter response extraction handles text-part arrays and ignores empty 
   assert.equal(extractOpenRouterText({ choices: [{ message: { content: [{ type: "text", text: "first" }, { text: "second" }, "third"] } }] }), "first\nsecond\nthird");
   assert.equal(extractOpenRouterText({ choices: [{ message: { content: null } }] }), "");
   assert.equal(extractOpenRouterText(null), "");
+});
+
+test("AI provider falls back from Gemini to OpenRouter", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes("generativelanguage.googleapis.com")) return new Response(JSON.stringify({ error: { message: "quota exhausted" } }), { status: 429 });
+      if (String(url).includes("openrouter.ai/api/v1/chat/completions")) return new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter fallback answer" } }] }), { status: 200 });
+      throw new Error("Unexpected mocked URL");
+    };
+    const result = await callAI({ GEMINI_API_KEY: "test-gemini-key", OPENROUTER_API_KEY: "test-openrouter-key" }, "test prompt");
+    assert.equal(result.text, "OpenRouter fallback answer");
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /generativelanguage\.googleapis\.com/);
+    assert.match(calls[1], /openrouter\.ai\/api\/v1\/chat\/completions/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("AI provider falls back from OpenRouter to Cloudflare Workers AI", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: "free model rate limited" } }), { status: 429 });
+    const result = await callAI({
+      OPENROUTER_API_KEY: "test-openrouter-key",
+      AI: { run: async () => ({ response: "Workers AI fallback answer" }) }
+    }, "test prompt");
+    assert.equal(result.text, "Workers AI fallback answer");
+    assert.deepEqual(result.sources, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("OpenRouter JSON mode sends response_format", async () => {
+  const originalFetch = globalThis.fetch;
+  let payload;
+  try {
+    globalThis.fetch = async (_url, options) => {
+      payload = JSON.parse(options.body);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }] }), { status: 200 });
+    };
+    const result = await callAI({ OPENROUTER_API_KEY: "test-openrouter-key", OPENROUTER_MODEL: "openrouter/free" }, "plan", false, true);
+    assert.deepEqual(payload.response_format, { type: "json_object" });
+    assert.equal(result.text, "{\"ok\":true}");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
