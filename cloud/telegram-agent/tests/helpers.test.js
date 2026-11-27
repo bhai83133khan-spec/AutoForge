@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -141,6 +141,18 @@ test("GitHub file path validator rejects traversal and absolute paths", () => {
   assert.equal(normalizeGitHubPath("cloud/../secret"), null);
   assert.equal(normalizeGitHubPath("/absolute/path"), null);
   assert.equal(normalizeGitHubPath("cloud\\bad"), null);
+});
+
+test("GitHub PR formatter lists open pull requests", () => {
+  const prs = [
+    { number: 12, title: "Worker retry fix", state: "open", draft: false, html_url: "https://github.com/example/repo/pull/12" },
+    { number: 13, title: "Telegram control panel", state: "open", draft: true, html_url: "https://github.com/example/repo/pull/13" }
+  ];
+  const formatted = formatGitHubPullRequests(prs, "example/repo");
+  assert.match(formatted, /#12 \[open\]/);
+  assert.match(formatted, /#13 \[open, draft\]/);
+  assert.match(formatted, /Worker retry fix/);
+  assert.match(formatted, /https:\/\/github\.com\/example\/repo\/pull\/13/);
 });
 
 test("GitHub tree formatter sorts, filters and limits files", () => {
