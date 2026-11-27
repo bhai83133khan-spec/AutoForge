@@ -1,7 +1,8 @@
 name: Cloud Agent Tests
+
 on:
   push:
-    branches: [ main ]
+    branches: [main]
     paths:
       - "cloud/telegram-agent/**"
       - ".github/workflows/cloud-agent-tests.yml"
@@ -12,8 +13,10 @@ on:
       - ".github/workflows/cloud-agent-tests.yml"
       - ".github/workflows/cloud-agent-deploy.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,10 +28,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Syntax check
-        run: npm run check
+      - name: Validate CI workflow YAML
+        run: npx --yes prettier@3 --parser yaml ../../.github/workflows/cloud-agent-tests.yml >/dev/null
       - name: Validate deployment workflow YAML
         run: npx --yes prettier@3 --parser yaml ../../.github/workflows/cloud-agent-deploy.yml >/dev/null
+      - name: Syntax check
+        run: npm run check
       - name: Wrangler bundle dry-run with configured D1 ID
         run: |
           set -euo pipefail
@@ -39,10 +44,11 @@ jobs:
           import re
           p = Path("wrangler.toml")
           config = p.read_text()
-          match = re.search(r'(?m)^database_id\\s*=\\s*"([a-fA-F0-9-]+)"$', config)
-          if not match or not re.fullmatch(r'[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}', match.group(1)):
+          match = re.search(r'(?m)^database_id\s*=\s*"([^"]+)"$', config)
+          uuid_pattern = r'[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}'
+          if not match or not re.fullmatch(uuid_pattern, match.group(1)):
               raise SystemExit("D1 database ID is not a valid UUID")
-          config = config.replace(match.group(0), 'database_id = "00000000-0000-0000-0000-000000000000"')
+          config = config.replace(match.group(0), 'database_id = "00000000-0000-0000-0000-000000000000"', 1)
           required_block = '[secrets]\nrequired = ["TELEGRAM_BOT_TOKEN", "OWNER_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"]\n\n'
           if required_block not in config:
               raise SystemExit("Required-secret block missing from Wrangler config")
