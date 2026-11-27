@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, extractOpenRouterText } from "../src/index.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
@@ -209,4 +209,14 @@ test("health endpoint reports ready only when D1 and required Telegram secrets a
   const data = await response.json();
   assert.equal(data.status, "ready");
   assert.equal(data.readiness, true);
+});
+
+test("OpenRouter response extraction handles standard string content", () => {
+  assert.equal(extractOpenRouterText({ choices: [{ message: { content: "  routed model answer  " } }] }), "routed model answer");
+});
+
+test("OpenRouter response extraction handles text-part arrays and ignores empty responses", () => {
+  assert.equal(extractOpenRouterText({ choices: [{ message: { content: [{ type: "text", text: "first" }, { text: "second" }, "third"] } }] }), "first\nsecond\nthird");
+  assert.equal(extractOpenRouterText({ choices: [{ message: { content: null } }] }), "");
+  assert.equal(extractOpenRouterText(null), "");
 });
