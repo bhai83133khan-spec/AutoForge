@@ -410,3 +410,69 @@ test("Gemini model fallback retries a secondary model before failing over provid
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Telegram /status reports live D1 query success and task counts", async () => {
+  const originalFetch = globalThis.fetch;
+  const replies = [];
+  try {
+    globalThis.fetch = async (_url, options) => {
+      replies.push(JSON.parse(options.body).text);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const db = {
+      prepare: (sql) => ({
+        bind: () => ({
+          run: async () => ({ meta: { changes: 1 } }),
+          all: async () => ({ results: [{ status: "queued", count: 2 }, { status: "running", count: 1 }] })
+        })
+      })
+    };
+    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
+    const request = new Request("https://worker.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
+      body: JSON.stringify({ update_id: 1001, message: { from: { id: 1 }, chat: { id: 1, type: "private" }, text: "/status" } })
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 200);
+    assert.match(replies[0], /Worker: online/);
+    assert.match(replies[0], /D1: connected/);
+    assert.match(replies[0], /queued: 2/);
+    assert.match(replies[0], /running: 1/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Telegram /status reports degraded Worker when D1 task-count query fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const replies = [];
+  try {
+    globalThis.fetch = async (_url, options) => {
+      replies.push(JSON.parse(options.body).text);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const db = {
+      prepare: (sql) => ({
+        bind: () => ({
+          run: async () => ({ meta: { changes: 1 } }),
+          all: async () => { throw new Error("simulated D1 outage"); }
+        })
+      })
+    };
+    const env = { DB: db, TELEGRAM_BOT_TOKEN: "test-token", OWNER_CHAT_ID: "1", TELEGRAM_WEBHOOK_SECRET: "test-secret" };
+    const request = new Request("https://worker.test/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-secret" },
+      body: JSON.stringify({ update_id: 1002, message: { from: { id: 1 }, chat: { id: 1, type: "private" }, text: "/status" } })
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 200);
+    assert.match(replies[0], /Worker: degraded/);
+    assert.match(replies[0], /D1: error/);
+    assert.match(replies[0], /Tasks:.*Unavailable/s);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
