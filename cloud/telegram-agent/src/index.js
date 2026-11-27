@@ -34,6 +34,25 @@ export function normalizeSources(items) {
   return out.slice(0, 12);
 }
 
+export function formatTaskView(task) {
+  let plan = [];
+  let sources = [];
+  try { plan = JSON.parse(task.plan_json || "[]"); } catch (_) {}
+  try { sources = JSON.parse(task.sources_json || "[]"); } catch (_) {}
+  const lines = [
+    "AutoForge Task " + task.id,
+    "Status: " + String(task.status || "unknown").toUpperCase() + " (" + (task.progress || 0) + "%)",
+    "Steps: " + (task.current_step || 0) + "/" + (task.total_steps || 0),
+    "Title: " + (task.title || "")
+  ];
+  if (plan.length) lines.push("\nPlan:\n" + plan.map((s, i) => (i + 1) + ". [" + (s.role || "agent") + "] " + s.title + (s.description ? "\n   " + s.description : "")).join("\n"));
+  if (task.error) lines.push("\nError:\n" + task.error);
+  if (task.result) lines.push("\nResult:\n" + task.result);
+  if (sources.length) lines.push("\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n"));
+  if (!task.result && task.status !== "completed") lines.push("\nNo final result saved yet. Use /logs " + task.id + " to see recent activity.");
+  return lines.join("\n");
+}
+
 export function parsePlan(raw, fallbackTitle) {
   let text = String(raw || "").trim().replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
   let data;
@@ -125,17 +144,7 @@ async function handleMessage(env, chatId, text) {
     }
     const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,plan_json,result,sources_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
     if (!task) return telegram(env, chatId, "Task not found: " + taskId);
-    let plan = [];
-    let sources = [];
-    try { plan = JSON.parse(task.plan_json || "[]"); } catch (_) {}
-    try { sources = JSON.parse(task.sources_json || "[]"); } catch (_) {}
-    const lines = ["AutoForge Task " + task.id, "Status: " + task.status.toUpperCase() + " (" + task.progress + "%)", "Steps: " + task.current_step + "/" + task.total_steps, "Title: " + task.title];
-    if (plan.length) lines.push("\nPlan:\n" + plan.map((s, i) => (i + 1) + ". [" + (s.role || "agent") + "] " + s.title + (s.description ? "\n   " + s.description : "")).join("\n"));
-    if (task.error) lines.push("\nError: " + task.error);
-    if (task.result) lines.push("\nResult:\n" + task.result);
-    if (sources.length) lines.push("\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n"));
-    if (!task.result && task.status !== "completed") lines.push("\nNo final result saved yet. Use /logs " + task.id + " to see recent activity.");
-    return telegram(env, chatId, lines.join("\n"));
+    return telegram(env, chatId, formatTaskView(task));
   }
   if (cmd === "github") return telegram(env, chatId, await githubStatus(env));
   if (cmd === "cancel") {
