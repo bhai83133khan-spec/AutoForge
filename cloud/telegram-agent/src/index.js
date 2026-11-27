@@ -626,7 +626,13 @@ export default {
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       let d1 = "missing";
       try { if (env.DB) { await env.DB.prepare("SELECT 1 AS ok").first(); d1 = "ok"; } } catch (_) { d1 = "error"; }
-      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: "online", d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
+      const required = {
+        telegramToken: Boolean(env.TELEGRAM_BOT_TOKEN),
+        ownerId: Boolean(env.OWNER_CHAT_ID),
+        webhookSecret: Boolean(env.TELEGRAM_WEBHOOK_SECRET)
+      };
+      const ready = d1 === "ok" && Object.values(required).every(Boolean);
+      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: ready ? "ready" : "degraded", readiness: ready, required: required, d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
     }
     if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
     return new Response("Not found", { status: 404 });
