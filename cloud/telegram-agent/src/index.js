@@ -420,7 +420,7 @@ async function githubRecentPullRequests(env) {
     if (!response.ok) return "GitHub PR lookup failed: HTTP " + response.status;
     const prs = await response.json();
     if (!Array.isArray(prs) || !prs.length) return "No open pull requests.";
-    return "Open PRs in " + (env.GITHUB_REPO || DEFAULT_REPO) + "\n\n" + prs.map((pr) => "#" + pr.number + " [" + pr.state + (pr.draft ? ", draft" : "") + "] — " + String(pr.title || "").slice(0, 140) + "\n" + pr.html_url).join("\n\n");
+    return formatGitHubPullRequests(prs, env.GITHUB_REPO || DEFAULT_REPO);
   } catch (error) {
     return "GitHub PR lookup error: " + String(error.message || error).slice(0, 400);
   }
