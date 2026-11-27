@@ -1,24 +1,41 @@
-# AutoForge AI
+# AutoForge — Telegram-only Cloud Agent
 
-Mobile-first autonomous task assistant (Kotlin + Jetpack Compose).
+AutoForge is being developed as a cloud-hosted autonomous task agent controlled entirely through Telegram. **No Android app or APK is planned.**
+
+## Cloud architecture
+
+Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → planner/worker steps → AI/search services → Telegram results
+
+- **Telegram:** primary control panel, commands, task progress, final results.
+- **Cloudflare Worker:** webhook and scheduled queue runner.
+- **D1:** persistent task queue, task logs, processed Telegram update IDs, queue lock.
+- **Cloudflare Workers AI:** optional/fallback model via the AI binding.
+- **Gemini API:** optional planner/reasoner; Google Search grounding for research when configured.
+- **Tavily:** optional live web-search fallback when configured.
+- **GitHub API:** public repository read/status integration; write actions are not yet exposed to the task runner.
+
+## Commands
+
+- `/start`, `/help`
+- `/task <goal>` — create autonomous task
+- `/research <topic>` — research task
+- `/tasks`, `/status`, `/agent`
+- `/github`, `/logs [TASK-ID]`
+- `/retry TASK-ID`, `/cancel TASK-ID`
+- `/settings`, `/build`
+
+Plain text messages are also treated as tasks.
 
 ## Current implementation
-- Telegram Worker webhook echo backend exists separately in Cloudflare.
-- Android task runner UI accepts plain-language goals.
-- Gemini API key can be entered in-app and is saved locally on the device (masked while editing).
-- Task execution calls Gemini 2.5 Flash with Google Search grounding enabled, asking it to plan, research, execute response-level work, verify, and report.
-- Task queue and latest task report are shown in the app during the session.
-- Android INTERNET permission added.
-- GitHub Actions builds debug APK and uploads it as a workflow artifact.
 
-## Boundaries / next integrations
-- This is not yet a full autonomous computer-use agent. It cannot silently install apps, make external account changes, commit code, or perform actions requiring credentials/permissions.
-- Task queue is currently in-memory (not persistent across app restarts).
-- Gemini API key is stored in app SharedPreferences; this is device-local but not encrypted. Prefer a secure backend or encrypted storage before production use.
-- Telegram command routing, durable task storage, agent tools, explicit action approval, worker-agent orchestration, and unattended background execution are future stages.
+See `cloud/telegram-agent` for the cloud Worker, D1 migration, Wrangler configuration and tests. This is an initial task runner: tasks are planned and executed in sequential AI steps, progress/logs are stored, and research sources are attached when returned by configured live-search providers.
 
-## Build
-Pushes to main or manual workflow dispatch builds a debug APK and uploads it as `AutoForge-debug-apk`.
+The Worker has not been deployed from this repository. Deployment needs Cloudflare credentials, a D1 database ID, and Telegram/AI secrets. The existing echo webhook is preserved; the new `autoforge-agent-core` Worker is intended to be deployed separately first.
 
-## Secrets
-Never commit bot tokens, AI API keys, or webhook secrets to GitHub.
+## Setup
+
+Follow [Cloud Worker setup](cloud/telegram-agent/DEPLOY.md).
+
+## Security
+
+Secrets must be stored using Cloudflare Worker secrets and must never be committed. The webhook accepts private messages only from the configured owner Telegram ID. Task data is stored in D1.
