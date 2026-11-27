@@ -427,7 +427,7 @@ async function callCloudflareAI(env, prompt) {
   return { text: String(text), sources: [] };
 }
 
-async function callAI(env, prompt, search = false, jsonMode = false) {
+export async function callAI(env, prompt, search = false, jsonMode = false) {
   const failures = [];
   if (env.GEMINI_API_KEY) {
     try { return await callGemini(env, prompt, search, jsonMode); }
