@@ -345,10 +345,7 @@ async function webhook(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: "online", d1: Boolean(env.DB), gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });
-    }
-    if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {\n      let d1 = "missing";\n      try { if (env.DB) { await env.DB.prepare("SELECT 1 AS ok").first(); d1 = "ok"; } } catch (_) { d1 = "error"; }\n      return json({ service: "AutoForge Telegram Agent Core", mode: "telegram-only", status: "online", d1: d1, gemini: Boolean(env.GEMINI_API_KEY), workersAI: Boolean(env.AI), tavily: Boolean(env.TAVILY_API_KEY), githubToken: Boolean(env.GITHUB_TOKEN), androidApk: false });\n    }\n    if (request.method === "POST" && url.pathname === "/telegram/webhook") return webhook(request, env);
     return new Response("Not found", { status: 404 });
   },
   async scheduled(controller, env) {
