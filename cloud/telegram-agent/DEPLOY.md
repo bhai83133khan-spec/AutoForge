@@ -27,7 +27,7 @@ The preflight blocks deploy/migration commands until the real D1 ID is configure
 
 ```sh
 npx wrangler login
-npx wrangler d1 create autoforge-task
+npx wrangler d1 create autoforge-
 ```
 
 Copy the returned database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_DATABASE_ID`. Do not commit account tokens.
@@ -35,7 +35,7 @@ Copy the returned database ID into `wrangler.toml`, replacing `REPLACE_WITH_D1_D
 ## 3. Apply schema
 
 ```sh
-npx wrangler d1 migrations apply autoforge-task --remote
+npx wrangler d1 migrations apply autoforge- --remote
 ```
 
 ## 4. Set secrets
@@ -67,7 +67,7 @@ Never put secret values in this repository, Telegram logs, or chat screenshots.
 
 ## 5. GitHub Actions cloud deployment (manual)
 
-The repository includes a **Cloud Agent Deploy** workflow at `.github/workflows/cloud-agent-deploy.yml`. It reuses the owner's existing `autoforge-task` database (singular) when found, falls back to the legacy `autoforge-tasks` name, and creates the singular database if neither exists. It patches the selected D1 name and ID on the runner only, applies migrations, bootstraps the separate Worker, sets runtime secrets, deploys it, and verifies `/health`. It **does not switch the Telegram webhook**.
+The repository includes a **Cloud Agent Deploy** workflow at `.github/workflows/cloud-agent-deploy.yml`. It reuses the owner's existing `autoforge-` database (singular) when found, falls back to the legacy `autoforge-s` name, and creates the singular database if neither exists. It patches the selected D1 name and ID on the runner only, applies migrations, bootstraps the separate Worker, sets runtime secrets, deploys it, and verifies `/health`. It **does not switch the Telegram webhook**.
 
 Important: **GitHub Agent secrets are separate from GitHub Actions secrets**. Values saved under Settings → Secrets and variables → Agents are not available to Actions. Add the following under Settings → Secrets and variables → Actions:
 
@@ -147,7 +147,7 @@ curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 Migration `0002_auto_retry.sql` adds durable retry scheduling. Migration `0003_task_checkpoints.sql` adds durable step checkpoints and resume support. Tasks default to three total attempts. Failed executions are re-queued with exponential backoff (30s, 60s, 120s; capped at 300s). Stale tasks are automatically queued when attempts remain. The minute Cron Trigger picks tasks whose `next_run_at` is due. Migration `0003_task_checkpoints.sql` stores the execution plan, completed step outputs, source list, and step cursor; recovery resumes at the first uncompleted step, and a task that completed all steps but crashed during final reporting resumes at finalization. Apply all migrations before deploying:
 
 ```sh
-npx wrangler d1 migrations apply autoforge-task --remote
+npx wrangler d1 migrations apply autoforge- --remote
 ```
 
 
