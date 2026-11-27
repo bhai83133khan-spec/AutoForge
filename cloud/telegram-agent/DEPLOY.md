@@ -117,3 +117,8 @@ Migration `0002_auto_retry.sql` adds durable retry scheduling. Tasks default to 
 ```sh
 npx wrangler d1 migrations apply autoforge-tasks --remote
 ```
+
+
+## GitHub read commands
+
+The Telegram owner can use /github for repository/CI status, /github file cloud/telegram-agent/src/index.js to read a text file, /github tree cloud/telegram-agent to list paths, and /github commits to see the latest commits. These are read-only operations. File paths are validated to reject absolute paths and traversal segments. Files are capped in Telegram output.
