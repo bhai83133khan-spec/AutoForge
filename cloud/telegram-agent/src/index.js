@@ -226,7 +226,14 @@ async function handleMessage(env, chatId, text) {
     const lines = (counts.results || []).map((row) => row.status + ": " + row.count);
     return telegram(env, chatId, "AutoForge Cloud status\nWorker: online\nD1: connected\nGemini: " + (env.GEMINI_API_KEY ? "configured" : "not configured") + "\nOpenRouter: " + (env.OPENROUTER_API_KEY ? "configured" : "not configured") + "\nWorkers AI binding: " + (env.AI ? "configured" : "not configured") + "\nLive search (Tavily): " + (env.TAVILY_API_KEY ? "configured" : "not configured") + "\nGitHub token: " + (env.GITHUB_TOKEN ? "configured" : "not configured") + "\n\nTasks:\n" + (lines.join("\n") || "No tasks yet"));
   }
-  if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nOpenRouter key: " + Boolean(env.OPENROUTER_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
+  if (cmd === "collaboration" || cmd === "assistance") {
+    try {
+      const pending = await env.DB.prepare("SELECT COUNT(*) AS count FROM assistance_requests WHERE status='pending'").first();
+      const latest = await env.DB.prepare("SELECT event_type,created_at,status FROM assistance_requests ORDER BY created_at DESC LIMIT 1").first();
+      return telegram(env, chatId, "AutoForge collaboration queue\nPending requests: " + Number(pending?.count || 0) + "\nLatest: " + (latest ? latest.event_type + " / " + latest.status + " (" + Math.max(0, NOW() - Number(latest.created_at || 0)) + "s ago)" : "none") + "\nOpenAI reviewer: " + (env.OPENAI_CHECKPOINT_REVIEW_ENABLED === "true" && env.OPENAI_API_KEY ? "active" : "inactive"));
+    } catch (error) { return telegram(env, chatId, "Collaboration queue unavailable. D1 migration 0005 may not be applied yet."); }
+  }
+  if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nOpenRouter key: " + Boolean(env.OPENROUTER_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nOpenAI key: " + Boolean(env.OPENAI_API_KEY) + "\nOpenAI reviewer: " + (env.OPENAI_CHECKPOINT_REVIEW_ENABLED === "true" ? "enabled" : "disabled") + "\nNo secret values are shown.");
   if (cmd === "build") return telegram(env, chatId, "AutoForge is Telegram/cloud-only. No Android app or APK build is planned. Worker deployment and task processing are the build targets.");
   if (cmd === "backlog") return telegram(env, chatId, await backlogView(env, args));
   if (cmd === "progress") return telegram(env, chatId, await progressView(env, args));
@@ -296,7 +303,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function backlogView(env, repoArg) {
