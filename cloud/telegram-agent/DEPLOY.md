@@ -88,7 +88,9 @@ The Cloudflare token should have account-scoped D1 Read/Write, Workers Scripts W
 
 To run the deploy: GitHub → Actions → **Cloud Agent Deploy** → Run workflow → enable the confirmation checkbox. The workflow patches the D1 ID and account ID only on the runner; it does not commit them to the repository. It applies migrations before deployment, then checks that the live Worker reports `status: ready` and `d1: ok`. If a required Actions secret is missing or Cloudflare access is insufficient, it stops with an explicit blocker.
 
-After a successful health check, review the live Worker before manually switching Telegram's webhook using the instructions in section 7 below.
+After a successful health check, review the live Worker before manually switching Telegram's webhook using the instructions in section 8 below.
+
+CI also checks Worker syntax, the deployment workflow YAML, a Wrangler bundling dry-run (using a temporary dummy D1 UUID), and the unit tests. The dry-run never deploys or changes Cloudflare resources.
 
 ## 6. Deploy separate Worker
 
