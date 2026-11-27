@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
+import { parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree } from "../src/index.js";
 
 test("cancelled is a terminal task state", () => {
   assert.equal(isTaskCancelled("cancelled"), true);
@@ -105,6 +105,16 @@ test("task view displays retry attempt information when present", () => {
   assert.match(formatted, /Attempts: 2\/3/);
 });
 
+test("parseGitHubIssueInput supports title-only and title plus details", () => {
+  assert.deepEqual(parseGitHubIssueInput("Bug: worker retry"), { title: "Bug: worker retry", body: "" });
+  assert.deepEqual(parseGitHubIssueInput("Feature | Add an owner-confirmed issue command"), { title: "Feature", body: "Add an owner-confirmed issue command" });
+});
+
+test("parseGitHubIssueInput validates empty title and body size", () => {
+  assert.match(parseGitHubIssueInput(" | body").error, /title is required/);
+  assert.match(parseGitHubIssueInput("Title | " + "x".repeat(10001)).error, /too long/);
+  assert.equal(parseGitHubIssueInput("x".repeat(300)).title.length, 256);
+});
 test("GitHub file path validator rejects traversal and absolute paths", () => {
   assert.equal(normalizeGitHubPath("cloud/telegram-agent/src/index.js"), "cloud/telegram-agent/src/index.js");
   assert.equal(normalizeGitHubPath("../secret"), null);
