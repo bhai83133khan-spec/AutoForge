@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition } from "../src/index.js";
+import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
 
 test("parseCommand recognizes bot commands with args", () => {
   assert.deepEqual(parseCommand("/research solar panel basics"), { command: "research", args: "solar panel basics" });
@@ -97,4 +97,23 @@ test("task view displays retry attempt information when present", () => {
     plan_json: "[]", result: "", sources_json: "[]", error: "Transient API error"
   });
   assert.match(formatted, /Attempts: 2\/3/);
+});
+
+test("GitHub file path validator rejects traversal and absolute paths", () => {
+  assert.equal(normalizeGitHubPath("cloud/telegram-agent/src/index.js"), "cloud/telegram-agent/src/index.js");
+  assert.equal(normalizeGitHubPath("../secret"), null);
+  assert.equal(normalizeGitHubPath("cloud/../secret"), null);
+  assert.equal(normalizeGitHubPath("/absolute/path"), null);
+  assert.equal(normalizeGitHubPath("cloud\\bad"), null);
+});
+
+test("GitHub tree formatter sorts, filters and limits files", () => {
+  const files = [
+    { type: "blob", path: "cloud/telegram-agent/src/z.js" },
+    { type: "blob", path: "cloud/telegram-agent/src/a.js" },
+    { type: "blob", path: "README.md" },
+    { type: "tree", path: "cloud/telegram-agent/src" }
+  ];
+  assert.equal(formatGitHubTree(files, "cloud/telegram-agent/src", 1), "cloud/telegram-agent/src/a.js\n… and 1 more file(s)");
+  assert.equal(formatGitHubTree(files, "missing"), "(no files found for this path)");
 });
