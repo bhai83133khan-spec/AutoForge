@@ -20,7 +20,7 @@ Telegram → Cloudflare Worker webhook → durable Cloudflare D1 task queue → 
 - `/task <goal>` — create autonomous task
 - `/research <topic>` — research task
 - `/tasks`, `/status`, `/agent`
-- `/github`, `/logs [TASK-ID]`
+- `/github`, `/logs [TASK-ID]`, `/result [TASK-ID]`, `/view [TASK-ID]`
 - `/retry TASK-ID`, `/cancel TASK-ID`
 - `/settings`, `/build`
 
