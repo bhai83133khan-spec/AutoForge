@@ -29,15 +29,19 @@ test("chunkText splits long text and preserves all content", () => {
   assert.ok(chunks.every((chunk) => chunk.length <= 800));
 });
 
-test("normalizeSources keeps only valid unique HTTP URLs", () => {
+test("normalizeSources keeps only valid unique HTTP URLs and rejects malformed or credentialed URLs", () => {
   const sources = normalizeSources([
     { title: "One", url: "https://example.com/a" },
     { title: "Duplicate", url: "https://example.com/a" },
-    { title: "Invalid", url: "javascript:alert(1)" },
-    { title: "Two", uri: "https://example.org/b" }
+    { title: "Invalid scheme", url: "javascript:alert(1)" },
+    { title: "Malformed", url: "https://[invalid" },
+    { title: "Credentialed", url: "https://user:pass@example.org/" },
+    { title: "Two", uri: "https://example.org/b" },
+    { title: "Whitespace", url: "  https://example.net/path  " }
   ]);
-  assert.equal(sources.length, 2);
+  assert.equal(sources.length, 3);
   assert.equal(sources[0].title, "One");
+  assert.equal(sources[2].url, "https://example.net/path");
 });
 
 test("parsePlan parses JSON and restricts to four valid roles", () => {

@@ -54,10 +54,15 @@ export function normalizeSources(items) {
   const seen = new Set();
   const out = [];
   for (const item of (items || [])) {
-    const url = item && (item.url || item.uri || (item.web && item.web.uri));
-    if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
+    const rawUrl = item && (item.url || item.uri || (item.web && item.web.uri));
+    if (typeof rawUrl !== "string" || !rawUrl.trim()) continue;
+    let parsed;
+    try { parsed = new URL(rawUrl.trim()); } catch (_) { continue; }
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) continue;
+    const url = parsed.href;
+    if (seen.has(url)) continue;
     seen.add(url);
-    out.push({ title: String(item.title || (item.web && item.web.title) || url).slice(0, 200), url: url });
+    out.push({ title: String(item.title || (item.web && item.web.title) || url).slice(0, 200), url });
   }
   return out.slice(0, 12);
 }
