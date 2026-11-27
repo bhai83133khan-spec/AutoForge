@@ -67,7 +67,7 @@ Never put secret values in this repository, Telegram logs, or chat screenshots.
 
 ## 5. GitHub Actions cloud deployment (manual)
 
-The repository includes a **Cloud Agent Deploy** workflow at `.github/workflows/cloud-agent-deploy.yml`. It provisions/reuses D1, applies migrations, bootstraps the separate Worker, sets runtime secrets, deploys it, and verifies `/health`. It **does not switch the Telegram webhook**.
+The repository includes a **Cloud Agent Deploy** workflow at `.github/workflows/cloud-agent-deploy.yml`. It reuses the owner's existing `autoforge-task` database (singular) when found, falls back to the legacy `autoforge-tasks` name, and creates the singular database if neither exists. It patches the selected D1 name and ID on the runner only, applies migrations, bootstraps the separate Worker, sets runtime secrets, deploys it, and verifies `/health`. It **does not switch the Telegram webhook**.
 
 Important: **GitHub Agent secrets are separate from GitHub Actions secrets**. Values saved under Settings → Secrets and variables → Agents are not available to Actions. Add the following under Settings → Secrets and variables → Actions:
 
