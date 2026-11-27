@@ -1,0 +1,29 @@
+name: Cloud Agent Tests
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "cloud/telegram-agent/**"
+      - ".github/workflows/cloud-agent-tests.yml"
+  pull_request:
+    paths:
+      - "cloud/telegram-agent/**"
+      - ".github/workflows/cloud-agent-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud/telegram-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
