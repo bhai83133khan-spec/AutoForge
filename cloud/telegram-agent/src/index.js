@@ -134,11 +134,15 @@ export function parsePlan(raw, fallbackTitle) {
   let data;
   try { data = JSON.parse(text); } catch (_) { data = null; }
   const steps = Array.isArray(data && data.steps) ? data.steps : [];
-  const clean = steps.map((step) => ({
-    title: String(step.title || step.name || "Step").slice(0, 120),
-    role: ["planner", "researcher", "developer", "tester"].includes(String(step.role || "").toLowerCase()) ? String(step.role).toLowerCase() : "developer",
-    description: String(step.description || step.task || step.title || "").slice(0, 1200)
-  })).filter((step) => step.description).slice(0, 4);
+  const clean = steps.map((step) => {
+    const item = step && typeof step === "object" ? step : {};
+    const role = String(item.role || "").toLowerCase();
+    return {
+      title: String(item.title || item.name || "Step").slice(0, 120),
+      role: ["planner", "researcher", "developer", "tester"].includes(role) ? role : "developer",
+      description: String(item.description || item.task || item.title || "").slice(0, 1200)
+    };
+  }).filter((step) => step.description).slice(0, 4);
   return clean.length ? clean : [{ title: "Analyze and complete task", role: "developer", description: String(fallbackTitle || "Complete the user task").slice(0, 1200) }];
 }
 
