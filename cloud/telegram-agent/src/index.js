@@ -122,6 +122,23 @@ export function parseGitHubIssueInput(raw) {
   if (body.length > 10000) return { error: "Issue details are too long (maximum 10,000 characters)." };
   return { title, body };
 }
+export function parseGitHubEditInput(raw) {
+  const input = String(raw || "");
+  const separator = input.indexOf("|");
+  if (separator < 0) return { error: "Usage: /github edit PATH | COMPLETE_FILE_CONTENT" };
+  const path = normalizeGitHubPath(input.slice(0, separator).trim());
+  const content = input.slice(separator + 1).replace(/^\s*\n/, "");
+  if (!path) return { error: "Invalid repository-relative path." };
+  if (!isAllowedGitHubEditPath(path)) return { error: "Editing is restricted to cloud/telegram-agent/src/ and cloud/telegram-agent/tests/ files." };
+  if (!content.trim()) return { error: "File content is required." };
+  if (content.length > 12000) return { error: "Content exceeds the 12,000 character limit." };
+  return { path, content };
+}
+export function isAllowedGitHubEditPath(path) {
+  const safe = normalizeGitHubPath(path);
+  if (!safe || safe.startsWith(".github/") || /(^|\/)(\.env|wrangler\.toml|package-lock\.json|package\.json|.*secret.*|.*token.*)$/i.test(safe)) return false;
+  return safe.startsWith("cloud/telegram-agent/src/") || safe.startsWith("cloud/telegram-agent/tests/");
+}
 export function normalizeGitHubPath(path) {
   const clean = String(path || "").trim();
   if (!clean || clean.startsWith("/") || clean.includes(String.fromCharCode(92)) || clean.split("/").some((segment) => !segment || segment === "." || segment === "..") || clean.split("").some((ch) => ch.charCodeAt(0) < 32)) return null;
@@ -291,8 +308,9 @@ async function handleMessage(env, chatId, text) {
     if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
     if (sub === "prs") return telegram(env, chatId, await githubRecentPullRequests(env));
+    if (sub === "edit") return telegram(env, chatId, await githubEditFile(env, parts.join(" ")));
     if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
-    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
+    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github edit PATH | CONTENT — update existing source/test file on the milestone branch\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
     return telegram(env, chatId, await githubStatus(env));
   }
   if (cmd === "cancel") {
@@ -394,6 +412,36 @@ async function githubTree(env, prefix = "") {
   }
 }
 
+async function githubEditFile(env, rawInput) {
+  if (!env.GITHUB_TOKEN) return "Repository editing requires GITHUB_TOKEN with Contents write permission.";
+  const parsed = parseGitHubEditInput(rawInput);
+  if (parsed.error) return parsed.error;
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  const branch = "agent/autonomous-execution-tools-milestone";
+  try {
+    const encodedPath = parsed.path.split("/").map(encodeURIComponent).join("/");
+    const getUrl = "https://api.github.com/repos/" + repo + "/contents/" + encodedPath + "?ref=" + encodeURIComponent(branch);
+    const headers = { accept: "application/vnd.github+json", "user-agent": "AutoForge-Agent", authorization: "Bearer " + env.GITHUB_TOKEN, "x-github-api-version": "2022-11-28" };
+    const existing = await fetch(getUrl, { headers, signal: AbortSignal.timeout(20000) });
+    if (!existing.ok) return "Edit aborted: target file must already exist on the milestone branch (HTTP " + existing.status + ").";
+    const file = await existing.json();
+    if (file.type !== "file" || !file.sha) return "Edit aborted: target is not a regular file.";
+    const bytes = new TextEncoder().encode(parsed.content);
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    const response = await fetch("https://api.github.com/repos/" + repo + "/contents/" + encodedPath, {
+      method: "PUT",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ message: "AutoForge agent edit: " + parsed.path, content: btoa(binary), sha: file.sha, branch }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const data = await response.json();
+    if (!response.ok) return "GitHub edit failed: HTTP " + response.status + "\n" + String(data.message || "API error").slice(0, 350);
+    return "File updated on " + branch + ": " + parsed.path + "\nCommit: " + String(data.commit?.sha || "").slice(0, 12) + "\n" + String(data.commit?.html_url || "");
+  } catch (error) {
+    return "GitHub edit error: " + String(error.message || error).slice(0, 400);
+  }
+}
 async function githubCreateIssue(env, rawInput) {
   if (!env.GITHUB_TOKEN) return "GitHub issue creation requires the GITHUB_TOKEN secret with Issues write permission.";
   const parsed = parseGitHubIssueInput(rawInput);
