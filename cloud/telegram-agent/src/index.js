@@ -127,7 +127,7 @@ export function parseGitHubEditInput(raw) {
   const separator = input.indexOf("|");
   if (separator < 0) return { error: "Usage: /github edit PATH | COMPLETE_FILE_CONTENT" };
   const path = normalizeGitHubPath(input.slice(0, separator).trim());
-  const content = input.slice(separator + 1).replace(/^\s*\n/, "");
+  const content = input.slice(separator + 1).replace(/^(?: |\r?\n)/, "");
   if (!path) return { error: "Invalid repository-relative path." };
   if (!isAllowedGitHubEditPath(path)) return { error: "Editing is restricted to cloud/telegram-agent/src/ and cloud/telegram-agent/tests/ files." };
   if (!content.trim()) return { error: "File content is required." };
