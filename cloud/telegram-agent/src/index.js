@@ -1,3 +1,4 @@
+import { enqueueAssistance } from "./collaboration.js";
 import {
   loadBacklog,
   upsertBacklogTask,
@@ -760,5 +761,18 @@ export default {
   },
   async scheduled(controller, env) {
     await processQueue(env);
+    // Durable five-minute checkpoint request; notification stays short and code-free.
+    if (env.DB && env.OWNER_CHAT_ID) {
+      const now = NOW();
+      try {
+        const last = await env.DB.prepare("SELECT created_at FROM assistance_requests WHERE event_type='heartbeat' ORDER BY created_at DESC LIMIT 1").first();
+        if (!last || now - Number(last.created_at || 0) >= 300) {
+          const checkpoint = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
+          const summary = (checkpoint.results || []).map((r) => r.status + ":" + r.count).join(", ") || "no tasks";
+          await enqueueAssistance(env, { event: "heartbeat", repo: env.GITHUB_REPO || DEFAULT_REPO, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, notification: "5-minute checkpoint: review AutoForge progress on GitHub.", progress: 0 }, now);
+          await safeTelegram(env, env.OWNER_CHAT_ID, "AutoForge checkpoint reminder. Please review the latest GitHub progress. (Reminder only; no code/logs.)");
+        }
+      } catch (error) { console.error("Checkpoint heartbeat failed:", error.message); }
+    }
   }
 };
