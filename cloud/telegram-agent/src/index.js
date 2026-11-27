@@ -128,6 +128,12 @@ export function normalizeGitHubPath(path) {
   return clean;
 }
 
+export function formatGitHubPullRequests(prs, repoName = "") {
+  const open = Array.isArray(prs) ? prs.slice(0, 5) : [];
+  if (!open.length) return "No open pull requests.";
+  return "Open PRs in " + repoName + "\n\n" + open.map((pr) => "#" + Number(pr.number || 0) + " [" + String(pr.state || "open") + (pr.draft ? ", draft" : "") + "] — " + String(pr.title || "").slice(0, 140) + "\n" + String(pr.html_url || "")).join("\n\n");
+}
+
 export function formatGitHubTree(items, prefix = "", limit = 50) {
   let cleanPrefix = String(prefix || "");
   while (cleanPrefix.endsWith("/")) cleanPrefix = cleanPrefix.slice(0, -1);
