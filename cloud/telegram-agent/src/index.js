@@ -237,7 +237,7 @@ async function processTask(env, task) {
   const chatId = task.chat_id;
   await logTask(env, id, "info", "Planning started.");
   await safeTelegram(env, chatId, "Task " + id + " started. Planning and agent execution...");
-  const planPrompt = "You are AutoForge's Planner. Create a practical plan of 2 to 4 steps for the user's task. Include a researcher step for live-information tasks. Return ONLY JSON: {\"steps\":[{\"title\":string,\"role\":\ "planner|researcher|developer|tester\",\"description\":string}]}. Do not claim actions or tool access. User task: " + task.title;
+  const planPrompt = "You are AutoForge Planner. Create a practical plan of 2 to 4 steps for the user task. Include a researcher step for live-information tasks. Return only valid JSON with a steps array. Each step must have title, role (planner, researcher, developer, or tester), and description. Do not claim actions or tool access. User task: " + task.title;
   const planResult = await callAI(env, planPrompt, false, true);
   let plan = parsePlan(planResult.text, task.title);
   if (task.task_type === "research" && !plan.some((s) => s.role === "researcher")) {
