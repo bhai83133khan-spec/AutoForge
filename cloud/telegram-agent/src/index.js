@@ -244,7 +244,7 @@ async function processTask(env, task) {
     plan.unshift({ title: "Research current sources", role: "researcher", description: "Find current credible sources about: " + task.title });
   }
   plan = plan.slice(0, MAX_STEPS);
-  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
+  if (await taskStatus(env, id) === "cancelled") { await safeTelegram(env, chatId, "Task " + id + " was cancelled."); return; }\n  await env.DB.prepare("UPDATE tasks SET status='running',progress=10,total_steps=?,plan_json=?,updated_at=? WHERE id=?").bind(plan.length, JSON.stringify(plan), NOW(), id).run();
   await logTask(env, id, "info", "Plan created with " + plan.length + " steps.");
   const outputs = [];
   let allSources = [];
