@@ -72,6 +72,22 @@ export function retryDisposition(attemptCount, maxAttempts = 3) {
   return { retry: attempts < limit, delaySeconds: retryDelaySeconds(attempts) };
 }
 
+export function normalizeGitHubPath(path) {
+  const clean = String(path || "").trim();
+  if (!clean || clean.startsWith("/") || clean.includes(String.fromCharCode(92)) || clean.split("/").some((segment) => !segment || segment === "." || segment === "..") || clean.split("").some((ch) => ch.charCodeAt(0) < 32)) return null;
+  return clean;
+}
+
+export function formatGitHubTree(items, prefix = "", limit = 50) {
+  let cleanPrefix = String(prefix || "");
+  while (cleanPrefix.endsWith("/")) cleanPrefix = cleanPrefix.slice(0, -1);
+  const matching = (items || []).filter((item) => item && item.type === "blob" && (!cleanPrefix || item.path === cleanPrefix || item.path.startsWith(cleanPrefix + "/"))).map((item) => item.path).sort();
+  const shown = matching.slice(0, Math.max(1, limit));
+  const lines = shown.length ? shown : ["(no files found for this path)"];
+  if (matching.length > shown.length) lines.push("… and " + (matching.length - shown.length) + " more file(s)");
+  return lines.join("\n");
+}
+
 export function parsePlan(raw, fallbackTitle) {
   let text = String(raw || "").trim().replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
   let data;
@@ -205,6 +221,62 @@ async function handleMessage(env, chatId, text) {
 
 function helpText() {
   return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+}
+
+async function githubApi(env, endpoint) {
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  const headers = { accept: "application/vnd.github+json", "user-agent": "AutoForge-Agent" };
+  if (env.GITHUB_TOKEN) headers.authorization = "Bearer " + env.GITHUB_TOKEN;
+  return fetch("https://api.github.com/repos/" + repo + endpoint, { headers, signal: AbortSignal.timeout(15000) });
+}
+
+async function githubReadFile(env, path) {
+  const safePath = normalizeGitHubPath(path);
+  if (!safePath) return "Usage: /github file <repository-relative-path> (absolute paths and traversal are rejected)";
+  try {
+    const encoded = safePath.split("/").map(encodeURIComponent).join("/");
+    const response = await githubApi(env, "/contents/" + encoded);
+    if (!response.ok) return "GitHub file read failed: HTTP " + response.status + "\nPath: " + safePath;
+    const data = await response.json();
+    if (data.type !== "file" || !data.content || data.encoding !== "base64") return "GitHub returned a non-file or unsupported content encoding for " + safePath;
+    const binary = atob(data.content.replace(/\s/g, ""));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const content = new TextDecoder().decode(bytes);
+    return "GitHub file: " + safePath + "\nRepository: " + (env.GITHUB_REPO || DEFAULT_REPO) + "\n\n" + content.slice(0, 14000) + (content.length > 14000 ? "\n\n[File truncated for Telegram display]" : "");
+  } catch (error) {
+    return "GitHub file read error: " + String(error.message || error).slice(0, 400);
+  }
+}
+
+async function githubTree(env, prefix = "") {
+  const safePrefix = prefix ? normalizeGitHubPath(prefix) : "";
+  if (prefix && !safePrefix) return "Invalid path prefix. Use a relative repository path without backslashes or .. segments.";
+  try {
+    const repoRes = await githubApi(env, "");
+    if (!repoRes.ok) return "GitHub repo lookup failed: HTTP " + repoRes.status;
+    const repoData = await repoRes.json();
+    const treeRes = await githubApi(env, "/git/trees/" + encodeURIComponent(repoData.default_branch) + "?recursive=1");
+    if (!treeRes.ok) return "GitHub tree lookup failed: HTTP " + treeRes.status;
+    const treeData = await treeRes.json();
+    const files = Array.isArray(treeData.tree) ? treeData.tree : [];
+    const selected = files.filter((item) => item.type === "blob" && (!safePrefix || item.path === safePrefix || item.path.startsWith(safePrefix + "/")));
+    const formatted = formatGitHubTree(selected, "", 50);
+    return "Repository tree: " + (env.GITHUB_REPO || DEFAULT_REPO) + (safePrefix ? "\nPrefix: " + safePrefix : "") + "\n\n" + formatted + (treeData.truncated ? "\n[GitHub API returned a truncated tree]" : "");
+  } catch (error) {
+    return "GitHub tree error: " + String(error.message || error).slice(0, 400);
+  }
+}
+
+async function githubRecentCommits(env) {
+  try {
+    const response = await githubApi(env, "/commits?per_page=5");
+    if (!response.ok) return "GitHub commits lookup failed: HTTP " + response.status;
+    const commits = await response.json();
+    if (!Array.isArray(commits) || !commits.length) return "No commits returned.";
+    return "Recent commits in " + (env.GITHUB_REPO || DEFAULT_REPO) + "\n\n" + commits.map((c) => (c.sha || "").slice(0, 8) + " — " + String(c.commit && c.commit.message || "").split("\n")[0]).join("\n");
+  } catch (error) {
+    return "GitHub commits error: " + String(error.message || error).slice(0, 400);
+  }
 }
 
 async function githubStatus(env) {
