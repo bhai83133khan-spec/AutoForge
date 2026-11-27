@@ -308,7 +308,7 @@ async function handleMessage(env, chatId, text) {
     if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
     if (sub === "prs") return telegram(env, chatId, await githubRecentPullRequests(env));
-    if (sub === "edit") return telegram(env, chatId, await githubEditFile(env, parts.join(" ")));
+    if (sub === "edit") { const match = args.match(/^\s*edit\s*/i); return telegram(env, chatId, await githubEditFile(env, match ? args.slice(match[0].length) : "")); }
     if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
     if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github edit PATH | CONTENT — update existing source/test file on the milestone branch\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
     return telegram(env, chatId, await githubStatus(env));
