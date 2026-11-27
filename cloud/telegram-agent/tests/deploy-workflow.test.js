@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 
 const workflow = readFileSync(new URL("../../../.github/workflows/cloud-agent-deploy.yml", import.meta.url), "utf8");
 
-test("deployment reuses the owner's singular D1 database or the legacy plural one", () => {
-  assert.match(workflow, /select\(\.name == "autoforge-task" or \.name == "autoforge-tasks"\)/);
+test("deployment reuses only autoforge- D1 database", () => {
+  assert.match(workflow, /select\(\.name == "autoforge-"\)/);
   assert.match(workflow, /database_name=\$database_name/);
   assert.match(workflow, /D1_DATABASE_NAME: \$\{\{ steps\.d1\.outputs\.database_name \}\}/);
   assert.match(workflow, /os\.environ\["D1_DATABASE_NAME"\]/);
