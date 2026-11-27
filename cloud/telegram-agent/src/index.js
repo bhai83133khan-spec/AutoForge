@@ -102,9 +102,9 @@ async function handleMessage(env, chatId, text) {
   if (cmd === "settings") return telegram(env, chatId, "Cloud configuration (presence only):\nTelegram token: " + Boolean(env.TELEGRAM_BOT_TOKEN) + "\nOwner ID: " + Boolean(env.OWNER_CHAT_ID) + "\nWebhook secret: " + Boolean(env.TELEGRAM_WEBHOOK_SECRET) + "\nGemini key: " + Boolean(env.GEMINI_API_KEY) + "\nWorkers AI: " + Boolean(env.AI) + "\nTavily key: " + Boolean(env.TAVILY_API_KEY) + "\nGitHub token: " + Boolean(env.GITHUB_TOKEN) + "\nNo secret values are shown.");
   if (cmd === "build") return telegram(env, chatId, "AutoForge is Telegram/cloud-only. No Android app or APK build is planned. Worker deployment and task processing are the build targets.");
   if (cmd === "tasks") {
-    const rows = await env.DB.prepare("SELECT id,title,status,progress,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
+    const rows = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,updated_at FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 8").bind(String(chatId)).all();
     if (!rows.results.length) return telegram(env, chatId, "No tasks yet. Send /task followed by a goal, or send the goal as plain text.");
-    return telegram(env, chatId, rows.results.map((r) => r.id + " [" + r.status.toUpperCase() + " " + r.progress + "%]\n" + r.title.slice(0, 180)).join("\n\n"));
+    return telegram(env, chatId, rows.results.map((r) => r.id + " [" + r.status.toUpperCase() + " " + r.progress + "%; steps " + r.current_step + "/" + r.total_steps + "]\n" + r.title.slice(0, 180)).join("\n\n"));
   }
   if (cmd === "logs") {
     let taskId = args.toUpperCase();
@@ -115,6 +115,27 @@ async function handleMessage(env, chatId, text) {
     }
     const rows = await env.DB.prepare("SELECT level,message,created_at FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT 12").bind(taskId).all();
     return telegram(env, chatId, "Logs for " + taskId + ":\n" + (rows.results.length ? rows.results.reverse().map((r) => "[" + r.level + "] " + r.message).join("\n") : "No logs found."));
+  }
+  if (cmd === "result" || cmd === "view") {
+    let taskId = args.toUpperCase();
+    if (!taskId) {
+      const latest = await env.DB.prepare("SELECT id FROM tasks WHERE chat_id=? ORDER BY created_at DESC LIMIT 1").bind(String(chatId)).first();
+      if (!latest) return telegram(env, chatId, "No tasks found. Send a task first.");
+      taskId = latest.id;
+    }
+    const task = await env.DB.prepare("SELECT id,title,status,progress,current_step,total_steps,plan_json,result,sources_json,error FROM tasks WHERE id=? AND chat_id=?").bind(taskId, String(chatId)).first();
+    if (!task) return telegram(env, chatId, "Task not found: " + taskId);
+    let plan = [];
+    let sources = [];
+    try { plan = JSON.parse(task.plan_json || "[]"); } catch (_) {}
+    try { sources = JSON.parse(task.sources_json || "[]"); } catch (_) {}
+    const lines = ["AutoForge Task " + task.id, "Status: " + task.status.toUpperCase() + " (" + task.progress + "%)", "Steps: " + task.current_step + "/" + task.total_steps, "Title: " + task.title];
+    if (plan.length) lines.push("\nPlan:\n" + plan.map((s, i) => (i + 1) + ". [" + (s.role || "agent") + "] " + s.title + (s.description ? "\n   " + s.description : "")).join("\n"));
+    if (task.error) lines.push("\nError: " + task.error);
+    if (task.result) lines.push("\nResult:\n" + task.result);
+    if (sources.length) lines.push("\nSources:\n" + sources.map((s) => s.title + " — " + s.url).join("\n"));
+    if (!task.result && task.status !== "completed") lines.push("\nNo final result saved yet. Use /logs " + task.id + " to see recent activity.");
+    return telegram(env, chatId, lines.join("\n"));
   }
   if (cmd === "github") return telegram(env, chatId, await githubStatus(env));
   if (cmd === "cancel") {
@@ -147,7 +168,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/logs [TASK-ID] — logs\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function githubStatus(env) {
