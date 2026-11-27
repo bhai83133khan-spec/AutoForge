@@ -460,8 +460,10 @@ async function callCloudflareAI(env, prompt) {
   if (!env.AI) throw new Error("No AI provider configured. Set GEMINI_API_KEY or bind Cloudflare Workers AI.");
   const model = env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash";
   const response = await env.AI.run(model, { messages: [{ role: "system", content: "You are AutoForge, a practical task agent. Be accurate, state limitations, and never claim an external action was done unless it was actually performed." }, { role: "user", content: prompt }], max_tokens: 4000 });
-  const text = typeof response === "string" ? response : response && (response.response || response.output_text || response.text);
-  if (!text) throw new Error("Cloudflare AI returned an empty response");
+  let text = typeof response === "string" ? response : response && (response.response || response.output_text || response.text || (response.result && (response.result.response || response.result.output_text || response.result.text)) || (response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content));
+  if (Array.isArray(text)) text = text.map((part) => typeof part === "string" ? part : String(part && (part.text || part.content) || "").trim()).filter(Boolean).join("\\n");
+  if (text && typeof text === "object") text = text.text || text.content || "";
+  if (!text) throw new Error("Cloudflare AI returned an empty response (response format: " + Object.keys(response || {}).join(",") + ")");
   return { text: String(text), sources: [] };
 }
 
