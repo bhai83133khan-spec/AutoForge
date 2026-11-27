@@ -38,7 +38,11 @@ test("chunkText splits long text while preserving whitespace and Unicode boundar
   const unicodeSource = "line one\\n\\n  " + "😀".repeat(4) + " final";
   const unicodeChunks = chunkText(unicodeSource, 5);
   assert.equal(unicodeChunks.join(""), unicodeSource);
-  assert.ok(unicodeChunks.every((chunk) => !/[\\uD800-\\uDBFF]$/.test(chunk) && !/^[\\uDC00-\\uDFFF]/.test(chunk)));
+  assert.ok(unicodeChunks.every((chunk) => {
+    const first = chunk.charCodeAt(0);
+    const last = chunk.charCodeAt(chunk.length - 1);
+    return !(last >= 0xD800 && last <= 0xDBFF) && !(first >= 0xDC00 && first <= 0xDFFF);
+  }));
   assert.deepEqual(chunkText("😀x", 1), ["😀", "x"]);
   assert.equal(chunkText("abc", 0).join(""), "abc");
 });
