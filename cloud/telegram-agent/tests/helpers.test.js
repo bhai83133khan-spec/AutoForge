@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, chunkText, normalizeSources, parsePlan, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
+import { parseCommand, chunkText, normalizeSources, parsePlan, parseCheckpoint, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, formatGitHubTree } from "../src/index.js";
 
 test("parseCommand recognizes bot commands with args", () => {
   assert.deepEqual(parseCommand("/research solar panel basics"), { command: "research", args: "solar panel basics" });
@@ -116,4 +116,40 @@ test("GitHub tree formatter sorts, filters and limits files", () => {
   ];
   assert.equal(formatGitHubTree(files, "cloud/telegram-agent/src", 1), "cloud/telegram-agent/src/a.js\n… and 1 more file(s)");
   assert.equal(formatGitHubTree(files, "missing"), "(no files found for this path)");
+});
+
+test("parseCheckpoint restores a saved plan, outputs and sources safely", () => {
+  const saved = {
+    plan: [
+      { title: "Search", role: "researcher", description: "Find current sources" },
+      { title: "Synthesize", role: "reporter", description: "Summarize findings" }
+    ],
+    outputs: [{ title: "Search", output: "Found two useful pages" }, { title: "Synthesize", output: "partial" }],
+    sources: [{ title: "Docs", url: "https://example.com/docs" }, { title: "Unsafe", url: "javascript:alert(1)" }],
+    completedSteps: 1,
+    inProgressStep: 1
+  };
+  const checkpoint = parseCheckpoint(JSON.stringify(saved));
+  assert.equal(checkpoint.plan.length, 2);
+  assert.equal(checkpoint.plan[1].role, "developer", "unknown roles are sanitized");
+  assert.equal(checkpoint.outputs.length, 1, "only checkpointed completed steps are restored");
+  assert.equal(checkpoint.outputs[0].output, "Found two useful pages");
+  assert.equal(checkpoint.sources.length, 1);
+  assert.equal(checkpoint.completedSteps, 1);
+  assert.equal(checkpoint.inProgressStep, 1);
+});
+
+test("parseCheckpoint returns an empty checkpoint for malformed input", () => {
+  assert.deepEqual(parseCheckpoint("broken-json"), {
+    plan: [], outputs: [], sources: [], completedSteps: 0, inProgressStep: null
+  });
+});
+
+test("checkpoint progress derives from completed steps and clamps invalid values", () => {
+  assert.equal(taskProgressForStep(0, 4), 10);
+  assert.equal(taskProgressForStep(1, 4), 29);
+  assert.equal(taskProgressForStep(4, 4), 85);
+  assert.equal(taskProgressForStep(8, 4), 85);
+  assert.equal(taskProgressForStep(-2, 4), 10);
+  assert.equal(taskProgressForStep(0, 0), 5);
 });
