@@ -109,3 +109,11 @@ curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 - Live research requires Gemini Google Search grounding or Tavily configuration; Cloudflare AI alone is not live web search.
 - The Worker processes one queued task per cron tick, with a D1 lock and stale-task recovery.
 - Deployment and Telegram webhook switch have not been performed by this repository automation.
+
+## Automatic retry and recovery
+
+Migration `0002_auto_retry.sql` adds durable retry scheduling. Tasks default to three total attempts. Failed executions are re-queued with exponential backoff (30s, 60s, 120s; capped at 300s). Stale tasks are automatically restarted from the beginning when attempts remain. The minute Cron Trigger picks tasks whose `next_run_at` is due. This is task-plan restart recovery, not exact step checkpoint resume. Apply migrations before deploying:
+
+```sh
+npx wrangler d1 migrations apply autoforge-tasks --remote
+```
