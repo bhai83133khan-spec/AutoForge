@@ -1,10 +1,19 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
+# Cloudflare Workers local files
+.wrangler/
+node_modules/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+cloud/**/node_modules/
+cloud/**/.wrangler/
+cloud/**/.dev.vars
+cloud/**/.env
+cloud/**/dist/
+
+# Build artifacts
 /build/
-/captures/
-.externalNativeBuild/
-.cxx/
+/dist/
 *.apk
 *.aab
