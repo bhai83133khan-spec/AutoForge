@@ -34,6 +34,12 @@ export function normalizeSources(items) {
   return out.slice(0, 12);
 }
 
+export function formatWorkflowRun(run) {
+  if (!run || !run.html_url) return "GitHub Actions: no workflow run found";
+  const state = run.status === "completed" ? String(run.conclusion || "completed").toUpperCase() : String(run.status || "unknown").toUpperCase();
+  return "Latest CI: " + (run.name || run.workflow_name || "Workflow") + " — " + state + "\n" + run.html_url;
+}
+
 export function formatTaskView(task) {
   let plan = [];
   let sources = [];
@@ -194,7 +200,15 @@ async function githubStatus(env) {
       const commits = await commitsRes.json();
       if (commits[0]) lastCommit = commits[0].sha.slice(0, 8) + " — " + (commits[0].commit.message.split("\n")[0]);
     }
-    return "GitHub repo: " + repo + "\nVisibility: " + (data.private ? "private" : "public") + "\nDefault branch: " + data.default_branch + "\nOpen issues: " + data.open_issues_count + "\nToken: " + (env.GITHUB_TOKEN ? "configured" : "not configured (public read only)") + "\nLatest commit: " + lastCommit + "\n" + data.html_url;
+    let workflowText = "GitHub Actions: unavailable";
+    try {
+      const runsRes = await fetch("https://api.github.com/repos/" + repo + "/actions/runs?per_page=1", { headers, signal: AbortSignal.timeout(15000) });
+      if (runsRes.ok) {
+        const runsData = await runsRes.json();
+        workflowText = formatWorkflowRun(runsData.workflow_runs && runsData.workflow_runs[0]);
+      } else workflowText = "GitHub Actions: HTTP " + runsRes.status;
+    } catch (error) { workflowText = "GitHub Actions: " + error.message; }
+    return "GitHub repo: " + repo + "\nVisibility: " + (data.private ? "private" : "public") + "\nDefault branch: " + data.default_branch + "\nOpen issues: " + data.open_issues_count + "\nToken: " + (env.GITHUB_TOKEN ? "configured" : "not configured (public read only)") + "\nLatest commit: " + lastCommit + "\n" + workflowText + "\n" + data.html_url;
   } catch (e) { return "GitHub API error: " + e.message; }
 }
 
