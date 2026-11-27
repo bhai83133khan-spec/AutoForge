@@ -10,6 +10,7 @@ on:
     paths:
       - "cloud/telegram-agent/**"
       - ".github/workflows/cloud-agent-tests.yml"
+      - ".github/workflows/cloud-agent-deploy.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,18 +35,17 @@ jobs:
           cp wrangler.toml /tmp/wrangler-ci-original.toml
           trap 'cp /tmp/wrangler-ci-original.toml wrangler.toml' EXIT
           python3 - <<'PY'
-          import re
           from pathlib import Path
           p = Path("wrangler.toml")
           config = p.read_text()
-          config, n = re.subn(r'(?m)^database_id\s*=\s*"[^"]+"      - name: Unit tests
-        run: npm test
-, 'database_id = "00000000-0000-0000-0000-000000000000"', config, count=1)
-          if n != 1:
-              raise SystemExit("D1 database_id binding not found")
-          config, n = re.subn(r'(?ms)^\[secrets\]\nrequired\s*=\s*\[[^\]]*\]\n?', '', config, count=1)
-          if n != 1:
-              raise SystemExit("Required-secret block not found")
+          placeholder = 'database_id = "REPLACE_WITH_D1_DATABASE_ID"'
+          if placeholder not in config:
+              raise SystemExit("D1 placeholder missing from Wrangler config")
+          config = config.replace(placeholder, 'database_id = "00000000-0000-0000-0000-000000000000"')
+          required_block = '[secrets]\nrequired = ["TELEGRAM_BOT_TOKEN", "OWNER_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"]\n\n'
+          if required_block not in config:
+              raise SystemExit("Required-secret block missing from Wrangler config")
+          config = config.replace(required_block, "", 1)
           p.write_text(config)
           PY
           npx --yes wrangler@4 deploy --dry-run --outdir /tmp/autoforge-worker-dry-run --config wrangler.toml
