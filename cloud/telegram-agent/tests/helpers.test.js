@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { getAIBridgeStatus } from "../src/index.js";\nimport { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -457,4 +457,20 @@ test("GitHub edit parser rejects empty, invalid, and oversized edits", () => {
   assert.match(parseGitHubEditInput("README.md | content").error, /restricted/);
   assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | ").error, /required/);
   assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | " + "x".repeat(12001)).error, /12,000/);
+});
+
+
+test("AI bridge status exposes configured providers without secret values", () => {
+  const status = getAIBridgeStatus({ GEMINI_API_KEY: "secret-test", OPENROUTER_API_KEY: "", AI: { run() {} }, GEMINI_MODEL: "test-model" });
+  assert.equal(status.ready, true);
+  assert.equal(status.active.length, 2);
+  assert.equal(status.fallbackCount, 1);
+  assert.equal(status.providers[0].model, "test-model");
+  assert.ok(status.providers.every((p) => !("key" in p) && !("secret" in p)));
+});
+test("AI bridge status is offline when no providers are configured", () => {
+  const status = getAIBridgeStatus({});
+  assert.equal(status.ready, false);
+  assert.equal(status.active.length, 0);
+  assert.equal(status.fallbackCount, 0);
 });

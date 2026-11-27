@@ -268,6 +268,14 @@ async function handleMessage(env, chatId, text) {
   const parsed = parseCommand(text);
   const cmd = parsed.command;
   const args = parsed.args;
+  if (cmd === "ai" || cmd === "bridge") {
+    const sub = args.toLowerCase().trim();
+    if (sub === "test" || sub === "check") return telegram(env, chatId, await aiBridgeCheck(env));
+    const bridge = getAIBridgeStatus(env);
+    return telegram(env, chatId, "AI Engineering Bridge\nStatus: " + (bridge.ready ? "READY" : "OFFLINE") +
+      "\nProviders: " + bridge.providers.map((p) => p.id + ": " + (p.configured ? "configured (" + p.model + ")" : "not configured")).join("\n") +
+      "\nFallbacks: " + bridge.fallbackCount + "\nRun /ai test to send a live probe and verify the bridge.");
+  }
   if (cmd === "start") return telegram(env, chatId, "AutoForge cloud agent is online. Send any task as normal text or use /task. No APK is built; Telegram is the control panel.");
   if (cmd === "help") return telegram(env, chatId, helpText());
   if (cmd === "agent") return telegram(env, chatId, "Agents available:\n• Manager — task coordination\n• Planner — task breakdown\n• Researcher — web/source research\n• Developer — technical analysis and code suggestions\n• Tester — verification checklist\n• Reporter — results and status\n\nAgent steps are sequential in the current cloud runner, not separate always-on bots.");
@@ -355,7 +363,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/ai — AI provider bridge status\n/ai test — live provider/fallback probe\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function backlogView(env, repoArg) {
@@ -607,6 +615,29 @@ async function callCloudflareAI(env, prompt) {
   const text = extractWorkersAIText(response);
   if (!text) throw new Error("Cloudflare AI returned an empty response (response format: " + Object.keys(response || {}).join(",") + ")");
   return { text, sources: [] };
+}
+
+export function getAIBridgeStatus(env = {}) {
+  const providers = [
+    { id: "Gemini", configured: Boolean(env.GEMINI_API_KEY), model: env.GEMINI_MODEL || "gemini-3.8-flash", priority: 1, capabilities: ["planning", "text", "JSON", "search-grounding"] },
+    { id: "OpenRouter", configured: Boolean(env.OPENROUTER_API_KEY), model: env.OPENROUTER_MODEL || "openrouter/free", priority: 2, capabilities: ["planning", "text", "JSON"] },
+    { id: "Cloudflare Workers AI", configured: Boolean(env.AI), model: env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash", priority: 3, capabilities: ["planning", "text"] }
+  ];
+  const active = providers.filter((p) => p.configured);
+  return { providers, active, ready: active.length > 0, fallbackCount: Math.max(0, active.length - 1) };
+}
+
+async function aiBridgeCheck(env) {
+  const status = getAIBridgeStatus(env);
+  if (!status.ready) return "AI Engineering Bridge: OFFLINE\nNo AI provider configured. Set Gemini/OpenRouter secrets or enable Workers AI binding.";
+  try {
+    const response = await callAI(env, "Reply with exactly: AUTOFORGE AI BRIDGE OK", false, false);
+    return "AI Engineering Bridge: LIVE TEST PASSED\nProvider route: " + status.active.map((p) => p.id).join(" → ") +
+      "\nFallback providers: " + status.fallbackCount + "\nModel response: " + response.text.slice(0, 300);
+  } catch (error) {
+    return "AI Engineering Bridge: TEST FAILED\nConfigured route: " + status.active.map((p) => p.id).join(" → ") +
+      "\nReason: " + String(error.message || error).slice(0, 500);
+  }
 }
 
 export async function callAI(env, prompt, search = false, jsonMode = false) {
