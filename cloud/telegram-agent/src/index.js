@@ -9,6 +9,23 @@ import {
   engineStateSet
 } from "./backlog.js";
 
+
+async function runOpenAICheckpointReview(env, snapshot) {
+  if (env.OPENAI_CHECKPOINT_REVIEW_ENABLED !== "true" || !env.OPENAI_API_KEY) return null;
+  const prompt = "You are a concise engineering checkpoint reviewer for AutoForge, a Telegram-only Cloudflare Worker project. Review this status snapshot only. Do not claim repository access or deployment checks beyond the provided data. Give 3 short bullets: current risk, next engineering action, and whether owner action is needed. Keep under 120 words. Snapshot: " + JSON.stringify(snapshot).slice(0, 4000);
+  try {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + env.OPENAI_API_KEY, " "Content-Type": "application/json" },
+      body: JSON.stringify({ model: env.OPENAI_CHECKPOINT_MODEL || "gpt-4.1-mini", messages: [{ role: "user", content: prompt }], max_tokens: 220, temperature: 0.2 })
+    });
+    if (!response.ok) { console.error("OpenAI checkpoint review HTTP", response.status); return null; }
+    const data = await response.json();
+    const text = data?.choices?.[0]?.message?.content;
+    return typeof text === "string" ? text.slice(0, 1200) : null;
+  } catch (error) { console.error("OpenAI checkpoint review failed:", String(error?.message || error).slice(0, 300)); return null; }
+}
+
 export function parseCommand(text) {
   const value = (text || "").trim();
   if (!value) return { command: "empty", args: "" };
@@ -769,8 +786,11 @@ export default {
         if (!last || now - Number(last.created_at || 0) >= 300) {
           const checkpoint = await env.DB.prepare("SELECT status,COUNT(*) AS count FROM tasks GROUP BY status").all();
           const summary = (checkpoint.results || []).map((r) => r.status + ":" + r.count).join(", ") || "no tasks";
-          await enqueueAssistance(env, { event: "heartbeat", repo: env.GITHUB_REPO || DEFAULT_REPO, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, notification: "5-minute checkpoint: review AutoForge progress on GitHub.", progress: 0 }, now);
-          await safeTelegram(env, env.OWNER_CHAT_ID, "AutoForge checkpoint reminder. Please review the latest GitHub progress. (Reminder only; no code/logs.)");
+          const snapshot = { repo: env.GITHUB_REPO || DEFAULT_REPO, queue: summary, timestamp: now };
+          await enqueueAssistance(env, { event: "heartbeat", repo: snapshot.repo, goal: "Review AutoForge cloud project checkpoint", current_step: "Task queue snapshot: " + summary, checkpoint: snapshot, notification: "5-minute checkpoint: review AutoForge progress on GitHub.", progress: 0 }, now);
+          const review = await runOpenAICheckpointReview(env, snapshot);
+          const reminder = "AutoForge checkpoint reminder. Please review the latest GitHub progress. (Reminder only; no code/logs.)";
+          await safeTelegram(env, env.OWNER_CHAT_ID, review ? reminder + "\\n\\nAI checkpoint review:\\n" + review : reminder);
         }
       } catch (error) { console.error("Checkpoint heartbeat failed:", error.message); }
     }
