@@ -118,17 +118,16 @@ test("GitHub workflow-run formatter shows recent states, limits to five, and rej
     { name: "Sixth run", status: "completed", conclusion: "success" }
   ];
   const formatted = formatGitHubWorkflowRuns(runs, "example/repo");
-  assert.match(formatted, /Recent GitHub Actions runs — example\\/repo/);
-  assert.match(formatted, /\\[SUCCESS\\] Worker CI — main \\(abcdef1\\)/);
-  assert.match(formatted, /\\[FAILURE\\] Agent tests — feature \\(1234567\\)/);
-  assert.match(formatted, /\\[RUNNING\\] Deploy preview — preview/);
-  assert.match(formatted, /\\[QUEUED\\] Queued run — main/);
-  assert.match(formatted, /https:\\/\\/github\\.com\\/example\\/repo\\/actions\\/runs\\/42/);
-  assert.doesNotMatch(formatted, /evil\\.example/);
-  assert.doesNotMatch(formatted, /Sixth run/);
-  assert.match(formatGitHubWorkflowRuns([], "example/repo"), /No workflow runs found/);
+  assert.ok(formatted.includes("Recent GitHub Actions runs — example/repo"));
+  assert.ok(formatted.includes("[SUCCESS] Worker CI — main (abcdef1)"));
+  assert.ok(formatted.includes("[FAILURE] Agent tests — feature (1234567)"));
+  assert.ok(formatted.includes("[RUNNING] Deploy preview — preview"));
+  assert.ok(formatted.includes("[QUEUED] Queued run — main"));
+  assert.ok(formatted.includes("https://github.com/example/repo/actions/runs/42"));
+  assert.ok(!formatted.includes("evil.example"));
+  assert.ok(!formatted.includes("Sixth run"));
+  assert.ok(formatGitHubWorkflowRuns([], "example/repo").includes("No workflow runs found"));
 });
-
 test("automatic retry uses capped exponential backoff and exhausts after configured attempts", () => {
   assert.deepEqual(retryDisposition(1, 3), { retry: true, delaySeconds: 30 });
   assert.deepEqual(retryDisposition(2, 3), { retry: true, delaySeconds: 60 });
