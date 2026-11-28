@@ -266,7 +266,7 @@ async function logTask(env, id, level, message) {
 }
 
 export function normalizeActiveTaskKey(title, type) {
-  const normalizedTitle = String(title || "").normalize("NFKC").trim().replace(/\\s+/g, " ").toLowerCase();
+  const normalizedTitle = String(title || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
   const normalizedType = String(type || "task").trim().toLowerCase();
   return normalizedType + ":" + normalizedTitle;
 }
