@@ -87,8 +87,11 @@ export function completionReport(project, tasks) {
   const gates = { backlogClear, testsGreen, ciGreen, reviewDone, changesDelivered, deploymentOk };
   const overallVerified = Object.values(gates).every(Boolean);
 
+  const codeCompletion = completed.length + openBacklog.length === 0
+    ? 100
+    : Math.round(100 * completed.length / (completed.length + openBacklog.length));
   const parts = [
-    completed.length + openBacklog.length === 0 ? 100 : Math.round(100 * completed.length / (completed.length + openBacklog.length)),
+    codeCompletion,
     testsGreen ? 100 : 0,
     ciGreen ? 100 : 0,
     reviewDone ? 100 : 0,
@@ -98,7 +101,7 @@ export function completionReport(project, tasks) {
 
   return {
     repo: project.repo,
-    codeCompletion: percent,
+    codeCompletion,
     tests: project.tests_status,
     ci: project.ci_status,
     deployment: project.deployment_status,
