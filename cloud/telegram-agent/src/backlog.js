@@ -74,10 +74,10 @@ export function completionReport(project, tasks) {
   const list = tasks || [];
   const actionable = list.filter((t) => t.status === "pending" || t.status === "in_progress");
   const blocked = list.filter((t) => t.status === "blocked");
-  const openIssues = list.filter((t) => t.kind === "issue" && t.status !== "done" && t.status !== "cancelled");
-  const todos = list.filter((t) => t.kind === "todo" && t.status !== "done" && t.status !== "cancelled");
+  const openBacklog = list.filter((t) => t.status === "pending" || t.status === "in_progress" || t.status === "blocked");
+  const completed = list.filter((t) => t.status === "done");
 
-  const backlogClear = actionable.length === 0 && blocked.length === 0 && openIssues.length === 0;
+  const backlogClear = openBacklog.length === 0;
   const testsGreen = project.tests_status === "passing";
   const ciGreen = project.ci_status === "success";
   const reviewDone = project.review_status === "completed";
@@ -88,7 +88,7 @@ export function completionReport(project, tasks) {
   const overallVerified = Object.values(gates).every(Boolean);
 
   const parts = [
-    actionable.length === 0 && blocked.length === 0 ? 100 : Math.round(100 * todos.length / Math.max(1, todos.length + actionable.length + blocked.length)),
+    Math.round(100 * completed.length / Math.max(1, completed.length + openBacklog.length)),
     testsGreen ? 100 : 0,
     ciGreen ? 100 : 0,
     reviewDone ? 100 : 0,
@@ -104,7 +104,7 @@ export function completionReport(project, tasks) {
     deployment: project.deployment_status,
     review: project.review_status || "pending",
     delivery: project.delivery_status || "none",
-    openBacklog: actionable.length,
+    openBacklog: openBacklog.length,
     blockedCount: blocked.length,
     blockers: blocked.map((t) => t.title + ": " + (t.blocked_reason || "unspecified")),
     gates,
