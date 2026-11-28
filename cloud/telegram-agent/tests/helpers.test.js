@@ -490,3 +490,10 @@ test("AI bridge status is offline when no providers are configured", () => {
   assert.equal(status.active.length, 0);
   assert.equal(status.fallbackCount, 0);
 });
+
+test("GitHub edit path policy rejects sensitive nested directories, not only filenames", () => {
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/secret-folder/file.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/token-cache/helper.test.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/nested/.env.backup/file.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/utils/safe-helper.js"), true);
+});
