@@ -88,7 +88,7 @@ export function completionReport(project, tasks) {
   const overallVerified = Object.values(gates).every(Boolean);
 
   const parts = [
-    Math.round(100 * completed.length / Math.max(1, completed.length + openBacklog.length)),
+    completed.length + openBacklog.length === 0 ? 100 : Math.round(100 * completed.length / (completed.length + openBacklog.length)),
     testsGreen ? 100 : 0,
     ciGreen ? 100 : 0,
     reviewDone ? 100 : 0,
