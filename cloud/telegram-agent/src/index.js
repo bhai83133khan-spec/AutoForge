@@ -73,8 +73,15 @@ export function normalizeSources(items) {
     try { parsed = new URL(rawUrl.trim()); } catch (_) { continue; }
     if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) continue;
     const url = parsed.href;
-    if (seen.has(url)) continue;
-    seen.add(url);
+    // Deduplicate tracking variants while preserving the original citation URL.
+    const canonical = new URL(url);
+    canonical.hash = "";
+    canonical.searchParams.forEach((value, key) => {
+      if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) canonical.searchParams.delete(key);
+    });
+    canonical.searchParams.sort();
+    if (seen.has(canonical.href)) continue;
+    seen.add(canonical.href);
     out.push({ title: String(item.title || (item.web && item.web.title) || url).slice(0, 200), url });
   }
   return out.slice(0, 12);
