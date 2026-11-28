@@ -103,3 +103,18 @@ test("selectNextTask returns null when no pending task is eligible", () => {
   assert.equal(selectNextTask([{ status: "blocked" }, { status: "done" }, { status: "cancelled" }]), null);
   assert.equal(selectNextTask([]), null);
 });
+
+test("formatProgress displays code completion estimate instead of overall score", () => {
+  const report = completionReport(
+    { repo: "r", tests_status: "pending", ci_status: "pending", review_status: "pending", delivery_status: "none", deployment_status: "pending" },
+    [
+      { status: "done", kind: "todo" },
+      { status: "pending", kind: "issue" },
+      { status: "blocked", kind: "issue" },
+      { status: "cancelled", kind: "todo" }
+    ]
+  );
+  const formatted = formatProgress(report);
+  assert.match(formatted, /Code completion: 33%/);
+  assert.doesNotMatch(formatted, /Code completion: 7%/);
+});
