@@ -867,13 +867,14 @@ async function recoverStaleTasks(env) {
 
 async function processQueue(env) {
   if (!env.DB) return;
-  await recoverStaleTasks(env);
   const lockOwner = crypto.randomUUID();
   const now = NOW();
   await env.DB.prepare("INSERT OR IGNORE INTO task_locks(id,owner,expires_at) VALUES('queue','',0)").run();
   const lock = await env.DB.prepare("UPDATE task_locks SET owner=?,expires_at=? WHERE id='queue' AND expires_at < ?").bind(lockOwner, now + QUEUE_LOCK_LEASE_SECONDS, now).run();
   if (!lock.meta || !lock.meta.changes) return;
   try {
+    // Stale recovery must run under the same owner-verified queue lease as claims.
+    await recoverStaleTasks(env);
     const task = await env.DB.prepare("SELECT * FROM tasks WHERE status='queued' AND next_run_at<=? ORDER BY next_run_at,created_at LIMIT 1").bind(now).first();
     if (!task) return;
     const claim = await env.DB.prepare("UPDATE tasks SET status='planning',progress=5,attempt_count=attempt_count+1,next_run_at=0,updated_at=? WHERE id=? AND status='queued' AND next_run_at<=?").bind(NOW(), task.id, NOW()).run();
