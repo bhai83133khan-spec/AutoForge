@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getAIBridgeStatus, default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { getAIBridgeStatus, default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI, normalizeActiveTaskKey, findActiveDuplicateTask } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -496,4 +496,23 @@ test("GitHub edit path policy rejects sensitive nested directories, not only fil
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/token-cache/helper.test.js"), false);
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/nested/.env.backup/file.js"), false);
   assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/utils/safe-helper.js"), true);
+});
+
+test("active task deduplication normalizes case, Unicode compatibility and whitespace", () => {
+  assert.equal(normalizeActiveTaskKey("  Fix   Queue   Locks  ", "TASK"), "task:fix queue locks");
+  assert.equal(normalizeActiveTaskKey("ＡＩ   Bridge", "research"), "research:ai bridge");
+});
+test("active task duplicate lookup requires same type and an active status", () => {
+  const tasks = [
+    { id: "AF-DONE", title: "fix the worker", task_type: "task", status: "completed" },
+    { id: "AF-RESEARCH", title: "fix the worker", task_type: "research", status: "queued" },
+    { id: "AF-OTHER", title: "other goal", task_type: "task", status: "running" },
+    { id: "AF-ACTIVE", title: " Fix   The Worker ", task_type: "task", status: "planning" }
+  ];
+  assert.equal(findActiveDuplicateTask(tasks, "fix the worker", "task").id, "AF-ACTIVE");
+  assert.equal(findActiveDuplicateTask(tasks, "fix the worker", "research").id, "AF-RESEARCH");
+  assert.equal(findActiveDuplicateTask(tasks, "new goal", "task"), null);
+});
+test("active task duplicate lookup ignores cancelled rows", () => {
+  assert.equal(findActiveDuplicateTask([{ id: "AF-CANCEL", title: "same", task_type: "task", status: "cancelled" }], "same", "task"), null);
 });
