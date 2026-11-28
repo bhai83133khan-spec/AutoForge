@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, formatGitHubWorkflowRuns, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -106,6 +106,27 @@ test("formatWorkflowRun reports running and completed workflow links", () => {
   assert.match(formatWorkflowRun({ name: "CI", status: "in_progress", html_url: "https://github.com/example/repo/actions/runs/1" }), /RUNNING/);
   assert.match(formatWorkflowRun({ name: "CI", status: "completed", conclusion: "success", html_url: "https://github.com/example/repo/actions/runs/2" }), /SUCCESS/);
   assert.match(formatWorkflowRun(null), /no workflow run found/);
+});
+
+test("GitHub workflow-run formatter shows recent states, limits to five, and rejects unsafe links", () => {
+  const runs = [
+    { name: "Worker CI", status: "completed", conclusion: "success", head_branch: "main", head_sha: "abcdef123", display_title: "Worker check", html_url: "https://github.com/example/repo/actions/runs/42" },
+    { name: "Agent tests", status: "completed", conclusion: "failure", head_branch: "feature", head_sha: "123456789", display_title: "Unit tests" },
+    { name: "Deploy preview", status: "in_progress", head_branch: "preview" },
+    { name: "Queued run", status: "queued", head_branch: "main" },
+    { name: "Unsafe link", status: "completed", conclusion: "success", html_url: "https://evil.example/actions/runs/7" },
+    { name: "Sixth run", status: "completed", conclusion: "success" }
+  ];
+  const formatted = formatGitHubWorkflowRuns(runs, "example/repo");
+  assert.match(formatted, /Recent GitHub Actions runs — example\\/repo/);
+  assert.match(formatted, /\\[SUCCESS\\] Worker CI — main \\(abcdef1\\)/);
+  assert.match(formatted, /\\[FAILURE\\] Agent tests — feature \\(1234567\\)/);
+  assert.match(formatted, /\\[RUNNING\\] Deploy preview — preview/);
+  assert.match(formatted, /\\[QUEUED\\] Queued run — main/);
+  assert.match(formatted, /https:\\/\\/github\\.com\\/example\\/repo\\/actions\\/runs\\/42/);
+  assert.doesNotMatch(formatted, /evil\\.example/);
+  assert.doesNotMatch(formatted, /Sixth run/);
+  assert.match(formatGitHubWorkflowRuns([], "example/repo"), /No workflow runs found/);
 });
 
 test("automatic retry uses capped exponential backoff and exhausts after configured attempts", () => {
