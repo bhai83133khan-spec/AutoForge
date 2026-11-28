@@ -158,7 +158,7 @@ export function parseGitHubEditInput(raw) {
 }
 export function isAllowedGitHubEditPath(path) {
   const safe = normalizeGitHubPath(path);
-  if (!safe || safe.startsWith(".github/") || /(^|\/)(\.env[^/]*|wrangler\.toml|package-lock\.json|package\.json|.*secret.*|.*token.*)$/i.test(safe)) return false;
+  if (!safe || safe.startsWith(".github/") || safe.split("/").some((segment) => /^(\.env[^/]*|wrangler\.toml|package-lock\.json|package\.json|.*secret.*|.*token.*)$/i.test(segment))) return false;
   return safe.startsWith("cloud/telegram-agent/src/") || safe.startsWith("cloud/telegram-agent/tests/");
 }
 export function normalizeGitHubPath(path) {
