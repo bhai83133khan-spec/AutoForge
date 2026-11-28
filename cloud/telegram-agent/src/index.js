@@ -38,14 +38,26 @@ export function parseCommand(text) {
 
 export function chunkText(text, limit = 3800) {
   const input = String(text || "");
-  if (input.length <= limit) return input ? [input] : [];
+  const maxLength = Number.isInteger(limit) && limit > 0 ? limit : 3800;
+  if (input.length <= maxLength) return input ? [input] : [];
   const chunks = [];
   let rest = input;
-  while (rest.length > limit) {
-    let cut = rest.lastIndexOf("\n", limit);
-    if (cut < limit * 0.55) cut = limit;
+  while (rest.length > maxLength) {
+    let cut = rest.lastIndexOf("\n", maxLength);
+    if (cut < maxLength * 0.55) cut = maxLength;
+    if (cut < maxLength) cut += 1;
+    if (cut > 0 && cut < rest.length) {
+      const before = rest.charCodeAt(cut - 1);
+      const after = rest.charCodeAt(cut);
+      if (before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF) cut -= 1;
+    }
+    if (cut === 0 && rest.length >= 2) {
+      const first = rest.charCodeAt(0);
+      const second = rest.charCodeAt(1);
+      if (first >= 0xD800 && first <= 0xDBFF && second >= 0xDC00 && second <= 0xDFFF) cut = 2;
+    }
     chunks.push(rest.slice(0, cut));
-    rest = rest.slice(cut).trimStart();
+    rest = rest.slice(cut);
   }
   if (rest) chunks.push(rest);
   return chunks;
@@ -61,8 +73,18 @@ export function normalizeSources(items) {
     try { parsed = new URL(rawUrl.trim()); } catch (_) { continue; }
     if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) continue;
     const url = parsed.href;
-    if (seen.has(url)) continue;
-    seen.add(url);
+    // Deduplicate tracking variants while preserving the original citation URL.
+    const canonical = new URL(url);
+    canonical.hash = "";
+    const canonicalParams = new URLSearchParams();
+    for (const [key, value] of canonical.searchParams.entries()) {
+      if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) continue;
+      canonicalParams.append(key, value);
+    }
+    canonicalParams.sort();
+    canonical.search = canonicalParams.toString() ? "?" + canonicalParams.toString() : "";
+    if (seen.has(canonical.href)) continue;
+    seen.add(canonical.href);
     out.push({ title: String(item.title || (item.web && item.web.title) || url).slice(0, 200), url });
   }
   return out.slice(0, 12);
@@ -121,6 +143,23 @@ export function parseGitHubIssueInput(raw) {
   if (!title) return { error: "Issue title is required. Usage: /github issue title | optional details" };
   if (body.length > 10000) return { error: "Issue details are too long (maximum 10,000 characters)." };
   return { title, body };
+}
+export function parseGitHubEditInput(raw) {
+  const input = String(raw || "");
+  const separator = input.indexOf("|");
+  if (separator < 0) return { error: "Usage: /github edit PATH | COMPLETE_FILE_CONTENT" };
+  const path = normalizeGitHubPath(input.slice(0, separator).trim());
+  const content = input.slice(separator + 1).replace(/^(?: |\r?\n)/, "");
+  if (!path) return { error: "Invalid repository-relative path." };
+  if (!isAllowedGitHubEditPath(path)) return { error: "Editing is restricted to cloud/telegram-agent/src/ and cloud/telegram-agent/tests/ files." };
+  if (!content.trim()) return { error: "File content is required." };
+  if (content.length > 12000) return { error: "Content exceeds the 12,000 character limit." };
+  return { path, content };
+}
+export function isAllowedGitHubEditPath(path) {
+  const safe = normalizeGitHubPath(path);
+  if (!safe || !/\.js$/i.test(safe) || safe.startsWith(".github/") || safe.split("/").some((segment) => /^(\.env[^/]*|wrangler\.toml|package-lock\.json|package\.json|.*secret.*|.*token.*)$/i.test(segment))) return false;
+  return safe.startsWith("cloud/telegram-agent/src/") || safe.startsWith("cloud/telegram-agent/tests/");
 }
 export function normalizeGitHubPath(path) {
   const clean = String(path || "").trim();
@@ -226,7 +265,26 @@ async function logTask(env, id, level, message) {
     .bind(id, level, String(message).slice(0, 1800), NOW()).run();
 }
 
+export function normalizeActiveTaskKey(title, type) {
+  const normalizedTitle = String(title || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  const normalizedType = String(type || "task").trim().toLowerCase();
+  return normalizedType + ":" + normalizedTitle;
+}
+export function findActiveDuplicateTask(tasks, title, type) {
+  const key = normalizeActiveTaskKey(title, type);
+  if (!key || key.endsWith(":")) return null;
+  return (Array.isArray(tasks) ? tasks : []).find((task) =>
+    ["queued", "planning", "running"].includes(String(task && task.status || "").toLowerCase()) &&
+    normalizeActiveTaskKey(task.title, task.task_type) === key
+  ) || null;
+}
 async function newTask(env, chatId, title, type) {
+  const activeRows = await env.DB.prepare("SELECT id,title,task_type,status FROM tasks WHERE chat_id=? AND status IN ('queued','planning','running') ORDER BY created_at DESC LIMIT 25").bind(String(chatId)).all();
+  const duplicate = findActiveDuplicateTask(activeRows.results || [], title, type);
+  if (duplicate) {
+    await telegram(env, chatId, "Duplicate task detected: " + duplicate.id + " is already " + duplicate.status + ". I did not create another task. Use /tasks or /view " + duplicate.id + " to inspect it.");
+    return;
+  }
   const id = shortId();
   const stamp = NOW();
   await env.DB.prepare("INSERT INTO tasks(id,chat_id,task_type,title,status,progress,current_step,total_steps,plan_json,result,sources_json,error,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -239,6 +297,14 @@ async function handleMessage(env, chatId, text) {
   const parsed = parseCommand(text);
   const cmd = parsed.command;
   const args = parsed.args;
+  if (cmd === "ai" || cmd === "bridge") {
+    const sub = args.toLowerCase().trim();
+    if (sub === "test" || sub === "check") return telegram(env, chatId, await aiBridgeCheck(env));
+    const bridge = getAIBridgeStatus(env);
+    return telegram(env, chatId, "AI Engineering Bridge\nStatus: " + (bridge.ready ? "READY" : "OFFLINE") +
+      "\nProviders: " + bridge.providers.map((p) => p.id + ": " + (p.configured ? "configured (" + p.model + ")" : "not configured")).join("\n") +
+      "\nFallbacks: " + bridge.fallbackCount + "\nRun /ai test to send a live probe and verify the bridge.");
+  }
   if (cmd === "start") return telegram(env, chatId, "AutoForge cloud agent is online. Send any task as normal text or use /task. No APK is built; Telegram is the control panel.");
   if (cmd === "help") return telegram(env, chatId, helpText());
   if (cmd === "agent") return telegram(env, chatId, "Agents available:\n• Manager — task coordination\n• Planner — task breakdown\n• Researcher — web/source research\n• Developer — technical analysis and code suggestions\n• Tester — verification checklist\n• Reporter — results and status\n\nAgent steps are sequential in the current cloud runner, not separate always-on bots.");
@@ -291,8 +357,9 @@ async function handleMessage(env, chatId, text) {
     if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
     if (sub === "prs") return telegram(env, chatId, await githubRecentPullRequests(env));
+    if (sub === "edit") { const match = args.match(/^\s*edit\s*/i); return telegram(env, chatId, await githubEditFile(env, match ? args.slice(match[0].length) : "")); }
     if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
-    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
+    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github edit PATH | CONTENT — update existing source/test file on the milestone branch\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
     return telegram(env, chatId, await githubStatus(env));
   }
   if (cmd === "cancel") {
@@ -325,7 +392,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/ai — AI provider bridge status\n/ai test — live provider/fallback probe\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function backlogView(env, repoArg) {
@@ -394,6 +461,36 @@ async function githubTree(env, prefix = "") {
   }
 }
 
+async function githubEditFile(env, rawInput) {
+  if (!env.GITHUB_TOKEN) return "Repository editing requires GITHUB_TOKEN with Contents write permission.";
+  const parsed = parseGitHubEditInput(rawInput);
+  if (parsed.error) return parsed.error;
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  const branch = "agent/autonomous-execution-tools-milestone";
+  try {
+    const encodedPath = parsed.path.split("/").map(encodeURIComponent).join("/");
+    const getUrl = "https://api.github.com/repos/" + repo + "/contents/" + encodedPath + "?ref=" + encodeURIComponent(branch);
+    const headers = { accept: "application/vnd.github+json", "user-agent": "AutoForge-Agent", authorization: "Bearer " + env.GITHUB_TOKEN, "x-github-api-version": "2022-11-28" };
+    const existing = await fetch(getUrl, { headers, signal: AbortSignal.timeout(20000) });
+    if (!existing.ok) return "Edit aborted: target file must already exist on the milestone branch (HTTP " + existing.status + ").";
+    const file = await existing.json();
+    if (file.type !== "file" || !file.sha) return "Edit aborted: target is not a regular file.";
+    const bytes = new TextEncoder().encode(parsed.content);
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    const response = await fetch("https://api.github.com/repos/" + repo + "/contents/" + encodedPath, {
+      method: "PUT",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ message: "AutoForge agent edit: " + parsed.path, content: btoa(binary), sha: file.sha, branch }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const data = await response.json();
+    if (!response.ok) return "GitHub edit failed: HTTP " + response.status + "\n" + String(data.message || "API error").slice(0, 350);
+    return "File updated on " + branch + ": " + parsed.path + "\nCommit: " + String(data.commit?.sha || "").slice(0, 12) + "\n" + String(data.commit?.html_url || "");
+  } catch (error) {
+    return "GitHub edit error: " + String(error.message || error).slice(0, 400);
+  }
+}
 async function githubCreateIssue(env, rawInput) {
   if (!env.GITHUB_TOKEN) return "GitHub issue creation requires the GITHUB_TOKEN secret with Issues write permission.";
   const parsed = parseGitHubIssueInput(rawInput);
@@ -547,6 +644,29 @@ async function callCloudflareAI(env, prompt) {
   const text = extractWorkersAIText(response);
   if (!text) throw new Error("Cloudflare AI returned an empty response (response format: " + Object.keys(response || {}).join(",") + ")");
   return { text, sources: [] };
+}
+
+export function getAIBridgeStatus(env = {}) {
+  const providers = [
+    { id: "Gemini", configured: Boolean(env.GEMINI_API_KEY), model: env.GEMINI_MODEL || "gemini-3.8-flash", priority: 1, capabilities: ["planning", "text", "JSON", "search-grounding"] },
+    { id: "OpenRouter", configured: Boolean(env.OPENROUTER_API_KEY), model: env.OPENROUTER_MODEL || "openrouter/free", priority: 2, capabilities: ["planning", "text", "JSON"] },
+    { id: "Cloudflare Workers AI", configured: Boolean(env.AI), model: env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash", priority: 3, capabilities: ["planning", "text"] }
+  ];
+  const active = providers.filter((p) => p.configured);
+  return { providers, active, ready: active.length > 0, fallbackCount: Math.max(0, active.length - 1) };
+}
+
+async function aiBridgeCheck(env) {
+  const status = getAIBridgeStatus(env);
+  if (!status.ready) return "AI Engineering Bridge: OFFLINE\nNo AI provider configured. Set Gemini/OpenRouter secrets or enable Workers AI binding.";
+  try {
+    const response = await callAI(env, "Reply with exactly: AUTOFORGE AI BRIDGE OK", false, false);
+    return "AI Engineering Bridge: LIVE TEST PASSED\nProvider route: " + status.active.map((p) => p.id).join(" → ") +
+      "\nFallback providers: " + status.fallbackCount + "\nModel response: " + response.text.slice(0, 300);
+  } catch (error) {
+    return "AI Engineering Bridge: TEST FAILED\nConfigured route: " + status.active.map((p) => p.id).join(" → ") +
+      "\nReason: " + String(error.message || error).slice(0, 500);
+  }
 }
 
 export async function callAI(env, prompt, search = false, jsonMode = false) {
@@ -704,7 +824,7 @@ async function processTask(env, task) {
     return;
   }
   const sources = normalizeSources(allSources);
-  const finalPrompt = "You are AutoForge Reporter. Synthesize the work below into a final useful answer for the owner. Include completed work, limitations, and actionable result. Do not claim actions beyond those performed. " + (task.task_type === "research" && sources.length === 0 ? "IMPORTANT: No verified live sources were retrieved; explicitly say so and label knowledge as not live-verified. " : "") + "\nTask: " + task.title + "\nStep outputs:\n" + outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n") + "\nSources available:\n" + sources.map((s) => s.title + " — " + s.url).join("\n");
+  const finalPrompt = "You are AutoForge Reporter. Synthesize the work below into a final useful answer for the owner. Include completed work, limitations, and actionable result. Do not claim actions beyond those performed. " + (task.task_type === "research" ? (sources.length === 0 ? "IMPORTANT: No verified live sources were retrieved; explicitly say so and label knowledge as not live-verified. " : "For research tasks, cite factual claims inline using [1], [2], etc. matched to the Sources available list; only make claims supported by those sources, distinguish source facts from inference, and note gaps or conflicting evidence. ") : "") + "\nTask: " + task.title + "\nStep outputs:\n" + outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n") + "\nSources available:\n" + sources.map((s, i) => "[" + (i + 1) + "] " + s.title + " — " + s.url).join("\n");
   let finalText;
   try { finalText = (await callAI(env, finalPrompt, false, false)).text; }
   catch (_) { finalText = outputs.map((o) => "### " + o.title + "\n" + o.output).join("\n\n"); }
@@ -747,13 +867,14 @@ async function recoverStaleTasks(env) {
 
 async function processQueue(env) {
   if (!env.DB) return;
-  await recoverStaleTasks(env);
   const lockOwner = crypto.randomUUID();
   const now = NOW();
   await env.DB.prepare("INSERT OR IGNORE INTO task_locks(id,owner,expires_at) VALUES('queue','',0)").run();
   const lock = await env.DB.prepare("UPDATE task_locks SET owner=?,expires_at=? WHERE id='queue' AND expires_at < ?").bind(lockOwner, now + QUEUE_LOCK_LEASE_SECONDS, now).run();
   if (!lock.meta || !lock.meta.changes) return;
   try {
+    // Stale recovery must run under the same owner-verified queue lease as claims.
+    await recoverStaleTasks(env);
     const task = await env.DB.prepare("SELECT * FROM tasks WHERE status='queued' AND next_run_at<=? ORDER BY next_run_at,created_at LIMIT 1").bind(now).first();
     if (!task) return;
     const claim = await env.DB.prepare("UPDATE tasks SET status='planning',progress=5,attempt_count=attempt_count+1,next_run_at=0,updated_at=? WHERE id=? AND status='queued' AND next_run_at<=?").bind(NOW(), task.id, NOW()).run();

@@ -2,6 +2,10 @@
 
 export const TASK_STATUS = ["pending", "in_progress", "blocked", "done", "cancelled"];
 
+export function isValidTaskStatus(status) {
+  return TASK_STATUS.includes(status);
+}
+
 /** Impact classes feed the priority score. Higher = more important. */
 const KIND_IMPACT = {
   failing_ci: 95,
@@ -25,13 +29,24 @@ export function priorityFor(finding) {
 
 /** Sorts by priority desc, then oldest first so nothing starves. */
 export function prioritize(tasks) {
-  return [...(tasks || [])].sort((a, b) =>
-    (b.priority - a.priority) || (a.created_at - b.created_at)
-  );
+  // Normalize comparison values so malformed rows cannot produce NaN ordering.
+  // Stable input order is the final tie-breaker for deterministic selection.
+  return (tasks || []).map((task, index) => ({ task, index })).sort((a, b) => {
+    const priorityA = Number(a.task && a.task.priority) || 0;
+    const priorityB = Number(b.task && b.task.priority) || 0;
+    const createdA = Number(a.task && a.task.created_at) || 0;
+    const createdB = Number(b.task && b.task.created_at) || 0;
+    return (priorityB - priorityA) || (createdA - createdB) || (a.index - b.index);
+  }).map(({ task }) => task);
+}
+
+/** Returns the highest-priority pending task, or null when none is eligible. */
+export function selectNextTask(tasks) {
+  return prioritize((tasks || []).filter((task) => task && task.status === "pending"))[0] || null;
 }
 
 export function normalizeTask(input, now) {
-  const status = TASK_STATUS.includes(input.status) ? input.status : "pending";
+  const status = isValidTaskStatus(input.status) ? input.status : "pending";
   return {
     id: String(input.id || ""),
     repo: String(input.repo || ""),
@@ -59,10 +74,10 @@ export function completionReport(project, tasks) {
   const list = tasks || [];
   const actionable = list.filter((t) => t.status === "pending" || t.status === "in_progress");
   const blocked = list.filter((t) => t.status === "blocked");
-  const openIssues = list.filter((t) => t.kind === "issue" && t.status !== "done" && t.status !== "cancelled");
-  const todos = list.filter((t) => t.kind === "todo" && t.status !== "done" && t.status !== "cancelled");
+  const openBacklog = list.filter((t) => t.status === "pending" || t.status === "in_progress" || t.status === "blocked");
+  const completed = list.filter((t) => t.status === "done");
 
-  const backlogClear = actionable.length === 0 && blocked.length === 0 && openIssues.length === 0;
+  const backlogClear = openBacklog.length === 0;
   const testsGreen = project.tests_status === "passing";
   const ciGreen = project.ci_status === "success";
   const reviewDone = project.review_status === "completed";
@@ -72,8 +87,11 @@ export function completionReport(project, tasks) {
   const gates = { backlogClear, testsGreen, ciGreen, reviewDone, changesDelivered, deploymentOk };
   const overallVerified = Object.values(gates).every(Boolean);
 
+  const codeCompletion = completed.length + openBacklog.length === 0
+    ? 100
+    : Math.round(100 * completed.length / (completed.length + openBacklog.length));
   const parts = [
-    actionable.length === 0 && blocked.length === 0 ? 100 : Math.round(100 * todos.length / Math.max(1, todos.length + actionable.length + blocked.length)),
+    codeCompletion,
     testsGreen ? 100 : 0,
     ciGreen ? 100 : 0,
     reviewDone ? 100 : 0,
@@ -83,13 +101,13 @@ export function completionReport(project, tasks) {
 
   return {
     repo: project.repo,
-    codeCompletion: percent,
+    codeCompletion,
     tests: project.tests_status,
     ci: project.ci_status,
     deployment: project.deployment_status,
     review: project.review_status || "pending",
     delivery: project.delivery_status || "none",
-    openBacklog: actionable.length,
+    openBacklog: openBacklog.length,
     blockedCount: blocked.length,
     blockers: blocked.map((t) => t.title + ": " + (t.blocked_reason || "unspecified")),
     gates,
@@ -102,7 +120,7 @@ export function formatProgress(report) {
   const yn = (v) => (v ? "PASS" : "FAIL");
   return [
     "Verified completion — " + report.repo,
-    "Code completion: " + report.percent + "% (estimate)",
+    "Code completion: " + report.codeCompletion + "% (estimate)",
     "Tests: " + String(report.tests).toUpperCase(),
     "CI: " + String(report.ci).toUpperCase(),
     "Deployment: " + String(report.deployment).toUpperCase(),
@@ -153,6 +171,7 @@ export async function upsertBacklogTask(env, task) {
 }
 
 export async function setTaskStatus(env, id, status, extra = {}) {
+  if (!isValidTaskStatus(status)) throw new Error("Invalid task status: " + String(status));
   const now = Date.now();
   const completedAt = status === "done" ? now : null;
   await env.DB.prepare(

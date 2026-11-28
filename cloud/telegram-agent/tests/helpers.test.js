@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI } from "../src/index.js";
+import { getAIBridgeStatus, default as worker, parseCommand, isTaskCancelled, chunkText, normalizeSources, parsePlan, parseCheckpoint, buildAgentStepPrompt, taskProgressForStep, formatTaskView, formatWorkflowRun, retryDelaySeconds, retryDisposition, normalizeGitHubPath, parseGitHubEditInput, isAllowedGitHubEditPath, parseGitHubIssueInput, formatGitHubTree, formatGitHubPullRequests, extractOpenRouterText, extractWorkersAIText, callAI, normalizeActiveTaskKey, findActiveDuplicateTask } from "../src/index.js";
 import { completionReport, formatProgress, priorityFor } from "../src/backlog.js";
 
 test("cancelled is a terminal task state", () => {
@@ -29,12 +29,38 @@ test("plain text is treated as task input", () => {
   assert.deepEqual(parseCommand("Create a simple reminder bot"), { command: "task", args: "Create a simple reminder bot" });
 });
 
-test("chunkText splits long text and preserves all content", () => {
+test("chunkText splits long text while preserving whitespace and Unicode boundaries", () => {
   const source = "alpha\n" + "x".repeat(4000) + "\nomega";
   const chunks = chunkText(source, 800);
   assert.ok(chunks.length > 1);
-  assert.equal(chunks.join("").replace(/\n/g, ""), source.replace(/\n/g, ""));
+  assert.equal(chunks.join(""), source);
   assert.ok(chunks.every((chunk) => chunk.length <= 800));
+  const unicodeSource = "line one\n\n  " + "😀".repeat(4) + " final";
+  const unicodeChunks = chunkText(unicodeSource, 5);
+  assert.equal(unicodeChunks.join(""), unicodeSource);
+  assert.ok(unicodeChunks.every((chunk) => {
+    const first = chunk.charCodeAt(0);
+    const last = chunk.charCodeAt(chunk.length - 1);
+    return !(last >= 0xD800 && last <= 0xDBFF) && !(first >= 0xDC00 && first <= 0xDFFF);
+  }));
+  assert.deepEqual(chunkText("😀x", 1), ["😀", "x"]);
+  assert.equal(chunkText("abc", 0).join(""), "abc");
+});
+
+test("normalizeSources deduplicates tracking and fragment variants while preserving first citation URL", () => {
+  const sources = normalizeSources([
+    { title: "First", url: "https://example.com/story?utm_source=newsletter&id=7#section" },
+    { title: "Tracked duplicate", url: "https://example.com/story?id=7&utm_campaign=mail&utm_source=other" },
+    { title: "Facebook duplicate", url: "https://example.com/story?id=7&fbclid=abc" },
+    { title: "Distinct query", url: "https://example.com/story?id=8" },
+    { title: "Case-insensitive tracker", url: "https://example.com/story?id=7&UTM_SOURCE=mail" },
+    { title: "Query order variant", url: "https://example.com/story?z=9&a=1&a=2" },
+    { title: "Query order canonical duplicate", url: "https://example.com/story?a=1&z=9&a=2" }
+  ]);
+  assert.equal(sources.length, 3);
+  assert.equal(sources[0].url, "https://example.com/story?utm_source=newsletter&id=7#section");
+  assert.equal(sources[1].url, "https://example.com/story?id=8");
+  assert.equal(sources[2].url, "https://example.com/story?z=9&a=1&a=2");
 });
 
 test("normalizeSources keeps only valid unique HTTP URLs and rejects malformed or credentialed URLs", () => {
@@ -429,4 +455,64 @@ test("Gemini model fallback retries a secondary model before failing over provid
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("GitHub edit parser accepts complete file content and limits targets to source and tests", () => {
+  const parsed = parseGitHubEditInput("cloud/telegram-agent/src/example.js | const ok = true;\n");
+  assert.deepEqual(parsed, { path: "cloud/telegram-agent/src/example.js", content: "const ok = true;\n" });
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/example.js"), true);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/example.test.js"), true);
+  assert.equal(isAllowedGitHubEditPath(".github/workflows/ci.yml"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/wrangler.toml"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/../secret.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/.env.local"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/.env.production"), false);
+});
+test("GitHub edit parser rejects empty, invalid, and oversized edits", () => {
+  assert.match(parseGitHubEditInput("no separator").error, /Usage/);
+  assert.match(parseGitHubEditInput("README.md | content").error, /restricted/);
+  assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | ").error, /required/);
+  assert.match(parseGitHubEditInput("cloud/telegram-agent/src/x.js | " + "x".repeat(12001)).error, /12,000/);
+});
+
+
+test("AI bridge status exposes configured providers without secret values", () => {
+  const status = getAIBridgeStatus({ GEMINI_API_KEY: "secret-test", OPENROUTER_API_KEY: "", AI: { run() {} }, GEMINI_MODEL: "test-model" });
+  assert.equal(status.ready, true);
+  assert.equal(status.active.length, 2);
+  assert.equal(status.fallbackCount, 1);
+  assert.equal(status.providers[0].model, "test-model");
+  assert.ok(status.providers.every((p) => !("key" in p) && !("secret" in p)));
+});
+test("AI bridge status is offline when no providers are configured", () => {
+  const status = getAIBridgeStatus({});
+  assert.equal(status.ready, false);
+  assert.equal(status.active.length, 0);
+  assert.equal(status.fallbackCount, 0);
+});
+
+test("GitHub edit path policy rejects sensitive nested directories, not only filenames", () => {
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/secret-folder/file.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/tests/token-cache/helper.test.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/nested/.env.backup/file.js"), false);
+  assert.equal(isAllowedGitHubEditPath("cloud/telegram-agent/src/utils/safe-helper.js"), true);
+});
+
+test("active task deduplication normalizes case, Unicode compatibility and whitespace", () => {
+  assert.equal(normalizeActiveTaskKey("  Fix   Queue   Locks  ", "TASK"), "task:fix queue locks");
+  assert.equal(normalizeActiveTaskKey("ＡＩ   Bridge", "research"), "research:ai bridge");
+});
+test("active task duplicate lookup requires same type and an active status", () => {
+  const tasks = [
+    { id: "AF-DONE", title: "fix the worker", task_type: "task", status: "completed" },
+    { id: "AF-RESEARCH", title: "fix the worker", task_type: "research", status: "queued" },
+    { id: "AF-OTHER", title: "other goal", task_type: "task", status: "running" },
+    { id: "AF-ACTIVE", title: " Fix   The Worker ", task_type: "task", status: "planning" }
+  ];
+  assert.equal(findActiveDuplicateTask(tasks, "fix the worker", "task").id, "AF-ACTIVE");
+  assert.equal(findActiveDuplicateTask(tasks, "fix the worker", "research").id, "AF-RESEARCH");
+  assert.equal(findActiveDuplicateTask(tasks, "new goal", "task"), null);
+});
+test("active task duplicate lookup ignores cancelled rows", () => {
+  assert.equal(findActiveDuplicateTask([{ id: "AF-CANCEL", title: "same", task_type: "task", status: "cancelled" }], "same", "task"), null);
 });
