@@ -76,9 +76,9 @@ export function normalizeSources(items) {
     // Deduplicate tracking variants while preserving the original citation URL.
     const canonical = new URL(url);
     canonical.hash = "";
-    canonical.searchParams.forEach((value, key) => {
+    for (const key of Array.from(canonical.searchParams.keys())) {
       if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) canonical.searchParams.delete(key);
-    });
+    }
     canonical.searchParams.sort();
     if (seen.has(canonical.href)) continue;
     seen.add(canonical.href);
