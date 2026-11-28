@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   priorityFor,
   prioritize,
+  selectNextTask,
   normalizeTask,
   completionReport,
   formatProgress,
@@ -51,4 +52,21 @@ test("completionReport never marks overall verified unless every gate passes", (
   const blocked = completionReport(project, [{ status: "blocked", kind: "todo", title: "x", blocked_reason: "need creds" }]);
   assert.equal(blocked.overallVerified, false);
   assert.match(formatProgress(blocked), /need creds/);
+});
+
+test("selectNextTask picks the highest-priority pending item and skips non-pending statuses", () => {
+  const selected = selectNextTask([
+    { id: "blocked-high", status: "blocked", priority: 100, created_at: 1 },
+    { id: "done-high", status: "done", priority: 99, created_at: 2 },
+    { id: "pending-low", status: "pending", priority: 40, created_at: 3 },
+    { id: "pending-old", status: "pending", priority: 70, created_at: 10 },
+    { id: "pending-new", status: "pending", priority: 70, created_at: 20 },
+    { id: "running", status: "in_progress", priority: 100, created_at: 0 }
+  ]);
+  assert.equal(selected.id, "pending-old");
+});
+
+test("selectNextTask returns null when no pending task is eligible", () => {
+  assert.equal(selectNextTask([{ status: "blocked" }, { status: "done" }, { status: "cancelled" }]), null);
+  assert.equal(selectNextTask([]), null);
 });
