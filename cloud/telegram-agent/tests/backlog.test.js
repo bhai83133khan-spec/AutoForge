@@ -57,6 +57,20 @@ test("normalizeTask clamps fields and defaults status", () => {
   assert.equal(task.created_at, now);
 });
 
+test("completionReport counts all open tasks and completed tasks in estimate", () => {
+  const project = { repo: "r", tests_status: "pending", ci_status: "pending", review_status: "pending", delivery_status: "none", deployment_status: "pending" };
+  const report = completionReport(project, [
+    { status: "done", kind: "todo" },
+    { status: "pending", kind: "issue" },
+    { status: "blocked", kind: "issue" },
+    { status: "cancelled", kind: "todo" }
+  ]);
+  assert.equal(report.openBacklog, 2);
+  assert.equal(report.blockedCount, 1);
+  assert.equal(report.gates.backlogClear, false);
+  assert.equal(report.percent, 33);
+});
+
 test("completionReport never marks overall verified unless every gate passes", () => {
   const project = { repo: "r", tests_status: "passing", ci_status: "success", review_status: "completed", delivery_status: "pushed", deployment_status: "not-required" };
   const clear = completionReport(project, []);
