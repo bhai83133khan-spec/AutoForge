@@ -310,8 +310,9 @@ async function handleMessage(env, chatId, text) {
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
     if (sub === "prs") return telegram(env, chatId, await githubRecentPullRequests(env));
     if (sub === "checks" || sub === "runs") return telegram(env, chatId, await githubWorkflowRuns(env));
+    if (sub === "checks" || sub === "runs") return telegram(env, chatId, await githubWorkflowRuns(env));
     if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
-    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github checks — latest 5 workflow runs\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
+    if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github checks — latest 5 workflow runs\n/github checks — latest 5 workflow runs\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
     return telegram(env, chatId, await githubStatus(env));
   }
   if (cmd === "cancel") {
@@ -344,7 +345,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/github checks — latest 5 workflow runs\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function backlogView(env, repoArg) {
@@ -442,6 +443,18 @@ async function githubRecentPullRequests(env) {
     return formatGitHubPullRequests(prs, env.GITHUB_REPO || DEFAULT_REPO);
   } catch (error) {
     return "GitHub PR lookup error: " + String(error.message || error).slice(0, 400);
+  }
+}
+
+async function githubWorkflowRuns(env) {
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  try {
+    const response = await githubApi(env, "/actions/runs?per_page=5");
+    if (!response.ok) return "GitHub Actions lookup failed: HTTP " + response.status;
+    const data = await response.json();
+    return formatGitHubWorkflowRuns(data && data.workflow_runs, repo);
+  } catch (error) {
+    return "GitHub Actions lookup error: " + String(error.message || error).slice(0, 400);
   }
 }
 
