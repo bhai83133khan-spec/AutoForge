@@ -68,7 +68,8 @@ test("completionReport counts all open tasks and completed tasks in estimate", (
   assert.equal(report.openBacklog, 2);
   assert.equal(report.blockedCount, 1);
   assert.equal(report.gates.backlogClear, false);
-  assert.equal(report.percent, 33);
+  assert.equal(report.codeCompletion, 33);
+  assert.equal(report.percent, 7);
 });
 
 test("completionReport never marks overall verified unless every gate passes", () => {
