@@ -30,6 +30,11 @@ export function prioritize(tasks) {
   );
 }
 
+/** Returns the highest-priority pending task, or null when none is eligible. */
+export function selectNextTask(tasks) {
+  return prioritize((tasks || []).filter((task) => task && task.status === "pending"))[0] || null;
+}
+
 export function normalizeTask(input, now) {
   const status = TASK_STATUS.includes(input.status) ? input.status : "pending";
   return {
