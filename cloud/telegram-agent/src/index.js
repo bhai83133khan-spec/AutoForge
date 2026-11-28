@@ -76,10 +76,13 @@ export function normalizeSources(items) {
     // Deduplicate tracking variants while preserving the original citation URL.
     const canonical = new URL(url);
     canonical.hash = "";
-    for (const key of Array.from(canonical.searchParams.keys())) {
-      if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) canonical.searchParams.delete(key);
+    const canonicalParams = new URLSearchParams();
+    for (const [key, value] of canonical.searchParams.entries()) {
+      if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) continue;
+      canonicalParams.append(key, value);
     }
-    canonical.searchParams.sort();
+    canonicalParams.sort();
+    canonical.search = canonicalParams.toString() ? "?" + canonicalParams.toString() : "";
     if (seen.has(canonical.href)) continue;
     seen.add(canonical.href);
     out.push({ title: String(item.title || (item.web && item.web.title) || url).slice(0, 200), url });
