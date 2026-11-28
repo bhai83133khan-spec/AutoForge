@@ -25,9 +25,15 @@ export function priorityFor(finding) {
 
 /** Sorts by priority desc, then oldest first so nothing starves. */
 export function prioritize(tasks) {
-  return [...(tasks || [])].sort((a, b) =>
-    (b.priority - a.priority) || (a.created_at - b.created_at)
-  );
+  // Normalize comparison values so malformed rows cannot produce NaN ordering.
+  // Stable input order is the final tie-breaker for deterministic selection.
+  return (tasks || []).map((task, index) => ({ task, index })).sort((a, b) => {
+    const priorityA = Number(a.task && a.task.priority) || 0;
+    const priorityB = Number(b.task && b.task.priority) || 0;
+    const createdA = Number(a.task && a.task.created_at) || 0;
+    const createdB = Number(b.task && b.task.created_at) || 0;
+    return (priorityB - priorityA) || (createdA - createdB) || (a.index - b.index);
+  }).map(({ task }) => task);
 }
 
 /** Returns the highest-priority pending task, or null when none is eligible. */
