@@ -30,6 +30,16 @@ test("prioritize sorts by priority desc then oldest first", () => {
   assert.deepEqual(tasks.map((t) => t.id), ["c", "a", "b"]);
 });
 
+test("prioritize handles malformed numeric fields deterministically", () => {
+  const tasks = prioritize([
+    { id: "first-invalid", priority: "bad", created_at: "bad" },
+    { id: "valid", priority: 20, created_at: 5 },
+    { id: "zero", priority: 0, created_at: 0 },
+    { id: "same-score-second", priority: "bad", created_at: "bad" }
+  ]);
+  assert.deepEqual(tasks.map((t) => t.id), ["valid", "first-invalid", "zero", "same-score-second"]);
+});
+
 test("normalizeTask clamps fields and defaults status", () => {
   const now = 1000;
   const task = normalizeTask({ id: "x", repo: "r", kind: "issue", title: "t".repeat(400), detail: "d".repeat(3000), status: "bogus", risk: 5 }, now);
