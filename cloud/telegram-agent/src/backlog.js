@@ -2,6 +2,10 @@
 
 export const TASK_STATUS = ["pending", "in_progress", "blocked", "done", "cancelled"];
 
+export function isValidTaskStatus(status) {
+  return TASK_STATUS.includes(status);
+}
+
 /** Impact classes feed the priority score. Higher = more important. */
 const KIND_IMPACT = {
   failing_ci: 95,
@@ -42,7 +46,7 @@ export function selectNextTask(tasks) {
 }
 
 export function normalizeTask(input, now) {
-  const status = TASK_STATUS.includes(input.status) ? input.status : "pending";
+  const status = isValidTaskStatus(input.status) ? input.status : "pending";
   return {
     id: String(input.id || ""),
     repo: String(input.repo || ""),
@@ -164,6 +168,7 @@ export async function upsertBacklogTask(env, task) {
 }
 
 export async function setTaskStatus(env, id, status, extra = {}) {
+  if (!isValidTaskStatus(status)) throw new Error("Invalid task status: " + String(status));
   const now = Date.now();
   const completedAt = status === "done" ? now : null;
   await env.DB.prepare(
