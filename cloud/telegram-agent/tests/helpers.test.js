@@ -53,7 +53,7 @@ test("normalizeSources deduplicates tracking and fragment variants while preserv
     { title: "Tracked duplicate", url: "https://example.com/story?id=7&utm_campaign=mail&utm_source=other" },
     { title: "Facebook duplicate", url: "https://example.com/story?id=7&fbclid=abc" },
     { title: "Distinct query", url: "https://example.com/story?id=8" },
-    { title: "Case-insensitive tracker", url: "https://example.com/story?ID=7&UTM_SOURCE=mail" },
+    { title: "Case-insensitive tracker", url: "https://example.com/story?id=7&UTM_SOURCE=mail" },
     { title: "Query order variant", url: "https://example.com/story?z=9&a=1&a=2" },
     { title: "Query order canonical duplicate", url: "https://example.com/story?a=1&z=9&a=2" }
   ]);
