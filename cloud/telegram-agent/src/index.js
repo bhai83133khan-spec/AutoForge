@@ -265,7 +265,26 @@ async function logTask(env, id, level, message) {
     .bind(id, level, String(message).slice(0, 1800), NOW()).run();
 }
 
+export function normalizeActiveTaskKey(title, type) {
+  const normalizedTitle = String(title || "").normalize("NFKC").trim().replace(/\\s+/g, " ").toLowerCase();
+  const normalizedType = String(type || "task").trim().toLowerCase();
+  return normalizedType + ":" + normalizedTitle;
+}
+export function findActiveDuplicateTask(tasks, title, type) {
+  const key = normalizeActiveTaskKey(title, type);
+  if (!key || key.endsWith(":")) return null;
+  return (Array.isArray(tasks) ? tasks : []).find((task) =>
+    ["queued", "planning", "running"].includes(String(task && task.status || "").toLowerCase()) &&
+    normalizeActiveTaskKey(task.title, task.task_type) === key
+  ) || null;
+}
 async function newTask(env, chatId, title, type) {
+  const activeRows = await env.DB.prepare("SELECT id,title,task_type,status FROM tasks WHERE chat_id=? AND status IN ('queued','planning','running') ORDER BY created_at DESC LIMIT 25").bind(String(chatId)).all();
+  const duplicate = findActiveDuplicateTask(activeRows.results || [], title, type);
+  if (duplicate) {
+    await telegram(env, chatId, "Duplicate task detected: " + duplicate.id + " is already " + duplicate.status + ". I did not create another task. Use /tasks or /view " + duplicate.id + " to inspect it.");
+    return;
+  }
   const id = shortId();
   const stamp = NOW();
   await env.DB.prepare("INSERT INTO tasks(id,chat_id,task_type,title,status,progress,current_step,total_steps,plan_json,result,sources_json,error,created_at,updated_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
