@@ -47,6 +47,18 @@ test("chunkText splits long text while preserving whitespace and Unicode boundar
   assert.equal(chunkText("abc", 0).join(""), "abc");
 });
 
+test("normalizeSources deduplicates tracking and fragment variants while preserving first citation URL", () => {
+  const sources = normalizeSources([
+    { title: "First", url: "https://example.com/story?utm_source=newsletter&id=7#section" },
+    { title: "Tracked duplicate", url: "https://example.com/story?id=7&utm_campaign=mail&utm_source=other" },
+    { title: "Facebook duplicate", url: "https://example.com/story?id=7&fbclid=abc" },
+    { title: "Distinct query", url: "https://example.com/story?id=8" }
+  ]);
+  assert.equal(sources.length, 2);
+  assert.equal(sources[0].url, "https://example.com/story?utm_source=newsletter&id=7#section");
+  assert.equal(sources[1].url, "https://example.com/story?id=8");
+});
+
 test("normalizeSources keeps only valid unique HTTP URLs and rejects malformed or credentialed URLs", () => {
   const sources = normalizeSources([
     { title: "One", url: "https://example.com/a" },
