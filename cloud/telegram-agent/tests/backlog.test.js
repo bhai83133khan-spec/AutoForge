@@ -7,11 +7,19 @@ import {
   normalizeTask,
   completionReport,
   formatProgress,
+  isValidTaskStatus,
   TASK_STATUS
 } from "../src/backlog.js";
 
 test("TASK_STATUS covers the durable lifecycle", () => {
   assert.deepEqual(TASK_STATUS, ["pending", "in_progress", "blocked", "done", "cancelled"]);
+});
+
+test("isValidTaskStatus rejects unknown lifecycle values", () => {
+  for (const status of TASK_STATUS) assert.equal(isValidTaskStatus(status), true);
+  assert.equal(isValidTaskStatus("completed"), false);
+  assert.equal(isValidTaskStatus(""), false);
+  assert.equal(isValidTaskStatus(null), false);
 });
 
 test("priorityFor scores impact plus capped risk and dependency", () => {
