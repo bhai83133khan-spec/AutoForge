@@ -120,7 +120,7 @@ export function formatProgress(report) {
   const yn = (v) => (v ? "PASS" : "FAIL");
   return [
     "Verified completion — " + report.repo,
-    "Code completion: " + report.percent + "% (estimate)",
+    "Code completion: " + report.codeCompletion + "% (estimate)",
     "Tests: " + String(report.tests).toUpperCase(),
     "CI: " + String(report.ci).toUpperCase(),
     "Deployment: " + String(report.deployment).toUpperCase(),
