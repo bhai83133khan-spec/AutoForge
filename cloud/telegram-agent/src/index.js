@@ -97,6 +97,25 @@ export function formatWorkflowRun(run) {
   return "Latest CI: " + (run.name || run.workflow_name || "Workflow") + " — " + state + "\n" + run.html_url;
 }
 
+export function formatGitHubWorkflowRuns(runs, repoName = "") {
+  const list = Array.isArray(runs) ? runs.slice(0, 5) : [];
+  if (!list.length) return "Recent GitHub Actions runs — " + repoName + "\nNo workflow runs found.";
+  return "Recent GitHub Actions runs — " + repoName + "\n\n" + list.map((run) => {
+    const workflow = String(run && (run.name || run.workflow_name) || "Workflow").replace(/[\u0000-\u001f]/g, " ").slice(0, 80);
+    const branch = String(run && run.head_branch || "unknown").replace(/[\u0000-\u001f]/g, " ").slice(0, 60);
+    const labels = { queued: "QUEUED", in_progress: "RUNNING", waiting: "WAITING", requested: "REQUESTED" };
+    const state = run && run.status === "completed" ? String(run.conclusion || "completed").toUpperCase() : (labels[run && run.status] || String(run && run.status || "unknown").toUpperCase());
+    const sha = String(run && run.head_sha || "").slice(0, 7);
+    const title = String(run && (run.display_title || (run.head_commit && run.head_commit.message)) || "").split("\n")[0].replace(/[\u0000-\u001f]/g, " ").slice(0, 120);
+    let safeUrl = "";
+    try {
+      const parsedUrl = new URL(String(run && run.html_url || ""));
+      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com" && /^\/[^/]+\/[^/]+\/actions\/runs\/\d+$/.test(parsedUrl.pathname)) safeUrl = parsedUrl.href;
+    } catch (_) {}
+    return "[" + state + "] " + workflow + " — " + branch + (sha ? " (" + sha + ")" : "") + (title ? "\n" + title : "") + (safeUrl ? "\n" + safeUrl : "");
+  }).join("\n\n");
+}
+
 export function formatTaskView(task) {
   let plan = [];
   let sources = [];
@@ -357,6 +376,7 @@ async function handleMessage(env, chatId, text) {
     if (sub === "tree") return telegram(env, chatId, await githubTree(env, parts.join(" ")));
     if (sub === "commits") return telegram(env, chatId, await githubRecentCommits(env));
     if (sub === "prs") return telegram(env, chatId, await githubRecentPullRequests(env));
+    if (sub === "checks" || sub === "runs") return telegram(env, chatId, await githubWorkflowRuns(env));
     if (sub === "edit") { const match = args.match(/^\s*edit\s*/i); return telegram(env, chatId, await githubEditFile(env, match ? args.slice(match[0].length) : "")); }
     if (sub === "issue") return telegram(env, chatId, await githubCreateIssue(env, parts.join(" ")));
     if (sub === "help") return telegram(env, chatId, "/github — repo status and latest CI\n/github edit PATH | CONTENT — update existing source/test file on the milestone branch\n/github file PATH — read a repository file\n/github tree [PREFIX] — list files\n/github commits — latest 5 commits\n/github prs — list latest 5 open PRs\n/github issue TITLE | DETAILS — create an issue (requires token with Issues write permission; explicitly invoked only)");
@@ -392,7 +412,7 @@ async function handleMessage(env, chatId, text) {
 }
 
 function helpText() {
-  return "AutoForge Cloud commands\n/ai — AI provider bridge status\n/ai test — live provider/fallback probe\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
+  return "AutoForge Cloud commands\n/ai — AI provider bridge status\n/ai test — live provider/fallback probe\n/start — welcome\n/help — command list\n/task <goal> — autonomous task\n/research <topic> — research task\n/tasks — recent tasks\n/status — system health\n/agent — agent roles\n/github — repo status\n/github checks — latest 5 workflow runs\n/backlog [repo] — prioritized backlog\n/progress [repo] — verified completion report\n/logs [TASK-ID] — logs\n/result [TASK-ID] — saved task result\n/view [TASK-ID] — plan and status\n/retry TASK-ID — retry failed task\n/cancel TASK-ID — cancel task\n/settings — configuration presence\n/collaboration — assistance queue status\n/build — cloud-only status\n\nYou can also send plain text to create a task.";
 }
 
 async function backlogView(env, repoArg) {
@@ -520,6 +540,18 @@ async function githubRecentPullRequests(env) {
     return formatGitHubPullRequests(prs, env.GITHUB_REPO || DEFAULT_REPO);
   } catch (error) {
     return "GitHub PR lookup error: " + String(error.message || error).slice(0, 400);
+  }
+}
+
+async function githubWorkflowRuns(env) {
+  const repo = env.GITHUB_REPO || DEFAULT_REPO;
+  try {
+    const response = await githubApi(env, "/actions/runs?per_page=5");
+    if (!response.ok) return "GitHub Actions lookup failed: HTTP " + response.status;
+    const data = await response.json();
+    return formatGitHubWorkflowRuns(data && data.workflow_runs, repo);
+  } catch (error) {
+    return "GitHub Actions lookup error: " + String(error.message || error).slice(0, 400);
   }
 }
 
