@@ -101,16 +101,16 @@ export function formatGitHubWorkflowRuns(runs, repoName = "") {
   const list = Array.isArray(runs) ? runs.slice(0, 5) : [];
   if (!list.length) return "Recent GitHub Actions runs — " + repoName + "\nNo workflow runs found.";
   return "Recent GitHub Actions runs — " + repoName + "\n\n" + list.map((run) => {
-    const workflow = String(run && (run.name || run.workflow_name) || "Workflow").replace(/[\\u0000-\\u001f]/g, " ").slice(0, 80);
-    const branch = String(run && run.head_branch || "unknown").replace(/[\\u0000-\\u001f]/g, " ").slice(0, 60);
+    const workflow = String(run && (run.name || run.workflow_name) || "Workflow").replace(/[\u0000-\u001f]/g, " ").slice(0, 80);
+    const branch = String(run && run.head_branch || "unknown").replace(/[\u0000-\u001f]/g, " ").slice(0, 60);
     const labels = { queued: "QUEUED", in_progress: "RUNNING", waiting: "WAITING", requested: "REQUESTED" };
     const state = run && run.status === "completed" ? String(run.conclusion || "completed").toUpperCase() : (labels[run && run.status] || String(run && run.status || "unknown").toUpperCase());
     const sha = String(run && run.head_sha || "").slice(0, 7);
-    const title = String(run && (run.display_title || (run.head_commit && run.head_commit.message)) || "").split("\n")[0].replace(/[\\u0000-\\u001f]/g, " ").slice(0, 120);
+    const title = String(run && (run.display_title || (run.head_commit && run.head_commit.message)) || "").split("\n")[0].replace(/[\u0000-\u001f]/g, " ").slice(0, 120);
     let safeUrl = "";
     try {
       const parsedUrl = new URL(String(run && run.html_url || ""));
-      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com" && /^\\/[^/]+\\/[^/]+\\/actions\\/runs\\/\\d+$/.test(parsedUrl.pathname)) safeUrl = parsedUrl.href;
+      if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "github.com" && /^\/[^/]+\/[^/]+\/actions\/runs\/\d+$/.test(parsedUrl.pathname)) safeUrl = parsedUrl.href;
     } catch (_) {}
     return "[" + state + "] " + workflow + " — " + branch + (sha ? " (" + sha + ")" : "") + (title ? "\n" + title : "") + (safeUrl ? "\n" + safeUrl : "");
   }).join("\n\n");
